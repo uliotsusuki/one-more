@@ -93,7 +93,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 Manrope,-apple-system,
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
 input,textarea,.m,.bio{-webkit-user-select:text;user-select:text}img{-webkit-user-drag:none;-webkit-touch-callout:none}
 button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
-input,textarea,select{font:inherit;font-size:16px;color:inherit}/* 16px — без автозума iOS */
+input,textarea,select{font:inherit;font-size:16px;color:inherit;caret-color:var(--acc)}/* 16px — без автозума iOS */
 svg.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 mark{background:none;color:inherit}
@@ -371,7 +371,11 @@ mark.hl.cur{background:#ffcc00;color:#111;box-shadow:0 0 0 2px #ffcc00}
 .pt .mn{position:absolute;left:6px;bottom:6px;font-size:11px;font-weight:700;padding:3px 8px;border-radius:99px}
 .pt.add{display:grid;place-items:center;color:var(--mute);border:1.5px dashed var(--dash);background:none;cursor:pointer}
 .pt.new::after{content:"";position:absolute;inset:0;border-radius:16px;box-shadow:inset 0 0 0 2px var(--acc)}
-.savebar{position:sticky;bottom:calc(var(--bot) + 74px);display:flex;gap:8px;padding:6px;border-radius:99px;margin-top:16px;z-index:5}
+.savebar{position:absolute;left:calc(12px + var(--sl));right:calc(12px + var(--sr));bottom:calc(var(--bot) + 70px);z-index:8;display:flex;gap:8px;padding:6px;border-radius:99px;
+  opacity:0;transform:translateY(16px) scale(.96);pointer-events:none;transition:transform .3s ease-in,opacity .2s ease-in,bottom .3s var(--smooth)}
+.savebar.on{opacity:1;transform:none;pointer-events:auto;transition:transform var(--tn) var(--snappy),opacity .2s ease-out,bottom .3s var(--smooth)}
+body.kb .savebar{bottom:10px}
+#v-profile.dirty .pad{padding-bottom:calc(var(--bot) + 160px)}
 .savebar .btn{flex:1;height:46px}
 
 /* ============ МЕНЮ-КАРТОЧКА (iOS 26) ============ */
@@ -471,7 +475,8 @@ mark.hl.cur{background:#ffcc00;color:#111;box-shadow:0 0 0 2px #ffcc00}
 
   <section class="view pg" id="v-likes"><div class="hbar" aria-hidden="true"><span>Симпатии</span></div><div class="ebot" aria-hidden="true"></div><div class="scroller pad" id="likesBox"></div></section>
   <section class="view pg" id="v-chats"><div class="hbar" aria-hidden="true"><span>Чаты</span></div><div class="ebot" aria-hidden="true"></div><div class="scroller pad" id="chatsBox"></div></section>
-  <section class="view pg" id="v-profile"><div class="hbar" aria-hidden="true"><span>Профиль</span></div><div class="ebot" aria-hidden="true"></div><div class="scroller pad" id="profileBox"></div></section>
+  <section class="view pg" id="v-profile"><div class="hbar" aria-hidden="true"><span>Профиль</span></div><div class="ebot" aria-hidden="true"></div><div class="scroller pad" id="profileBox"></div>
+    <div class="savebar glass pn" id="saveBar"><button class="btn sec" id="cancel">Отменить</button><button class="btn pri" id="saveP">Сохранить</button></div></section>
   <section class="view pg" id="v-settings"><div class="hbar" aria-hidden="true"><span>Настройки</span></div><div class="ebot" aria-hidden="true"></div><div class="scroller pad" id="setBox"></div></section>
 
   <section class="view" id="v-chat">
@@ -529,7 +534,7 @@ mark.hl.cur{background:#ffcc00;color:#111;box-shadow:0 0 0 2px #ffcc00}
 <script src="cities.js"></script>
 <script>
 {
-const VERSION='1.4.0';
+const VERSION='1.4.1';
 /* Ссылка на поддержку: укажите свой аккаунт или бота, например 'https://t.me/your_support'. Пусто — пункт покажет «не настроена». */
 const SUPPORT_URL='';
 
@@ -736,7 +741,10 @@ document.addEventListener('scroll',e=>{const el=e.target;if(!el.classList||!el.c
     const v=el.closest('.view');v&&v.classList.toggle('scrolled',y>36&&el.id!=='feed'&&el.id!=='cityList');
     if(Math.abs(dy)>=10){setNav(dy>0&&y>40);el._ly=y}})},{capture:true,passive:true});
 const isText=el=>el&&el.matches&&el.matches('input:not([type=checkbox]):not([type=range]):not([type=file]),textarea');
-document.addEventListener('focusin',e=>{if(isText(e.target))document.body.classList.add('kb')});
+document.addEventListener('focusin',e=>{const el=e.target;if(!isText(el))return;document.body.classList.add('kb');
+  requestAnimationFrame(()=>{try{if(el.value&&el.selectionStart===0&&el.selectionEnd===0)el.setSelectionRange(el.value.length,el.value.length)}catch(_){}});
+  const sc=el.closest('.scroller');if(sc)setTimeout(()=>{if(document.activeElement!==el)return;const r=el.getBoundingClientRect(),b=sc.getBoundingClientRect();
+    if(r.bottom>b.bottom-90||r.top<b.top+70)sc.scrollBy({top:r.top-b.top-b.height/3,behavior:RM()?'auto':'smooth'})},320)});
 document.addEventListener('focusout',()=>setTimeout(()=>{if(!isText(document.activeElement))document.body.classList.remove('kb')},60));
 function segFix(anim=true){$$('.seg').forEach(g=>{let t=g.querySelector(':scope>.sth');const on=g.querySelector(':scope>button.on');
   if(!t){t=document.createElement('span');t.className='sth';t.innerHTML='<i></i>';g.prepend(t);anim=false}
@@ -1060,7 +1068,6 @@ ${m.photos.length<6?`<label class="pt add" aria-label="Добавить фото
 <label class="field"><span>Работа или учёба</span><input name="job" value="${esc(m.job)}" maxlength="50" placeholder="Например, дизайнер"></label>
 <label class="field ${errs.bio?'err':''}"><span>${errs.bio||'Пару слов о себе · '+m.bio.length+'/300'}</span><textarea name="bio" rows="3" maxlength="300" placeholder="Что вы любите, что ищете">${esc(m.bio)}</textarea></label></div>
 <h3>Интересы · ${m.tags.length} из 8</h3><div class="chips" id="mt">${TAGS.map(t=>`<button class="chip ${m.tags.includes(t)?'on':''}" data-k="${t}">${t}</button>`).join('')}</div>
-${dirty?`<div class="savebar glass pn"><button class="btn sec" id="cancel">Отменить</button><button class="btn pri" id="saveP">Сохранить</button></div>`:''}
 <p class="note">Анкеты и переписка в этой версии демонстрационные: данные хранятся только на этом устройстве. Сервер, вход через Telegram и оплата подключаются отдельно.</p>`;
   box.scrollTop=st;
   $$('#form input,#form textarea').forEach(el=>el.oninput=()=>{let v=el.value;if(el.name==='age')v=el.value=v.replace(/\D/g,'');m[el.name]=v;
@@ -1072,8 +1079,11 @@ ${dirty?`<div class="savebar glass pn"><button class="btn sec" id="cancel">От�
     const t=e.target.closest('.pt[data-i]');if(t)photoSheet(+t.dataset.i)};
   const up=$('#up');up&&(up.onchange=async()=>{const fs=[...up.files].slice(0,6-m.photos.length);for(const f of fs){if(!/^image\//.test(f.type)){toast('Можно загружать только изображения');continue}if(f.size>15e6){toast('Фото больше 15 МБ');continue}
     try{m.photos.push(await shrink(f))}catch(err){toast('Не удалось открыть фото')}}markDirty(true)});
-  const sv=$('#saveP');sv&&(sv.onclick=saveProfile);const cn=$('#cancel');cn&&(cn.onclick=()=>{draft=null;renderProfile();guardClose()})}
-function markDirty(re){dirty=true;guardClose();if(re||!$('.savebar'))renderProfile()}
+  syncSave()}
+function syncSave(){$('#saveBar').classList.toggle('on',dirty);$('#v-profile').classList.toggle('dirty',dirty)}
+$('#saveP').onclick=()=>saveProfile();
+$('#cancel').onclick=()=>{draft=null;dirty=false;renderProfile();guardClose()};
+function markDirty(re){dirty=true;guardClose();if(re)renderProfile();else syncSave()}
 function saveProfile(){const m=draft;errs={};
   if(m.name.trim().length<2)errs.name='Имя: минимум 2 буквы';const a=+m.age;if(!a||a<18||a>99)errs.age='Возраст: от 18 до 99';if(m.bio.length>300)errs.bio='Не больше 300 символов';
   if(Object.keys(errs).length){renderProfile();toast('Проверьте выделенные поля');try{TG?.HapticFeedback?.notificationOccurred('error')}catch(e){}return}
@@ -1172,7 +1182,7 @@ function renderSettings(){const box=$('#setBox'),st=box.scrollTop;
   $('#sup').onclick=()=>{if(!SUPPORT_URL){toast('Ссылка поддержки ещё не настроена');return}
     try{if(TG&&/^https:\/\/t\.me\//.test(SUPPORT_URL))TG.openTelegramLink(SUPPORT_URL);else if(TG)TG.openLink(SUPPORT_URL);else open(SUPPORT_URL,'_blank','noopener')}catch(e){toast('Не удалось открыть ссылку')}}}
 function clearData(){['data','filters','me'].forEach(k=>store.del(k));artCache={};P.forEach(p=>p._ph=null);
-  D=seed();F={...DEF_F};ME=DEF_ME();draft=null;dirty=false;resetSearch();cur=null;msgIn.value='';renderFeed();badges();renderSettings();guardClose();toast('Локальные данные очищены')}
+  D=seed();F={...DEF_F};ME=DEF_ME();draft=null;dirty=false;syncSave();resetSearch();cur=null;msgIn.value='';renderFeed();badges();renderSettings();guardClose();toast('Локальные данные очищены')}
 function resetSettings(){S={...DEF_S};saveSettings();applySettings(true);renderSettings();renderFeed(true);syncSend();toast('Настройки сброшены')}
 function blockedSheet(){const L=D.blocked.map(byId).filter(Boolean);
   openSheet('Заблокированные',L.length?`<div class="group">${L.map(p=>`<div class="row"><img class="av" style="width:40px;height:40px" src="${p.ph[0]}" alt=""><span class="grow">${esc(p.name)}</span><button class="btn sec" style="height:34px;padding:0 14px;font-size:14px" data-u="${p.id}">Разблокировать</button></div>`).join('')}</div>`:'<p class="muted" style="margin:0 2px 10px">Здесь никого нет.</p>');
