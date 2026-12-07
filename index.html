@@ -138,6 +138,34 @@ html[data-motion=reduce] *,html[data-motion=reduce] *::before,html[data-motion=r
 /* «regular»-стекло (как у Apple для баров над текстом): плотнее и с большим размытием, чтобы иконки не сливались с контентом.
    Над фотографиями остаётся прозрачное «clear»-стекло (.dk). */
 #nbg:not(.dk),#v-chat .hd .glass:not(.pn),#v-city .hd .glass{--g-blur:var(--g-rblur);--g-a:var(--g-ra)}
+/* ЛИНЗА (работает и на iPhone): внутри стекла — копия фото, которое под ним.
+   4 слоя: центр чуть увеличен, к кромке картинка всё сильнее сжимается — линии «загибаются», как в толстом стекле. */
+.lz{position:absolute;inset:0;border-radius:inherit;overflow:hidden;z-index:-2;pointer-events:none;opacity:1;transition:opacity .18s ease-out}
+.lz.off{opacity:0;transition:opacity .12s ease-in}
+.lz>span{position:absolute;inset:0;border-radius:inherit;overflow:hidden;--sx:var(--s);--sy:var(--s)}
+.lz>span>i{position:absolute;inset:0;transform:scale(var(--sx),var(--sy))}
+/* точка сжатия выбирается так, чтобы сжатая копия всегда закрывала стекло целиком */
+.lz>span:not(.lzc)>i{transform-origin:
+  clamp(calc((100% - var(--sx) * (var(--lw) - var(--lx))) / (1 - var(--sx))),50%,calc(var(--lx) * var(--sx) / (1 - var(--sx))))
+  clamp(calc((100% - var(--sy) * (var(--lh) - var(--ly))) / (1 - var(--sy))),50%,calc(var(--ly) * var(--sy) / (1 - var(--sy))))}
+.lz img,.lz b{position:absolute;display:block;max-width:none;left:calc(-1 * var(--lx,0px));top:calc(-1 * var(--ly,0px));width:var(--lw,100vw);height:var(--lh,100vh);object-fit:cover}
+.lz b{background:linear-gradient(180deg,rgba(0,0,0,.14),transparent 12%,transparent 62%,rgba(0,0,0,.22) 78%,rgba(0,0,0,.46))}
+.lz::after{content:"";position:absolute;inset:0;border-radius:inherit;background:rgba(18,18,18,calc(var(--g-dka) * .45))}
+/* круглые: кольца с мягкими переходами */
+.lz>.lzc{--s:1.26}.lz>.lzm{--s:.8}.lz>.lzr{--s:.54}.lz>.lzo{--s:.3}
+.lz.rd>.lzm{-webkit-mask:radial-gradient(closest-side,transparent 36%,#000 58%);mask:radial-gradient(closest-side,transparent 36%,#000 58%)}
+.lz.rd>.lzr{-webkit-mask:radial-gradient(closest-side,transparent 60%,#000 79%);mask:radial-gradient(closest-side,transparent 60%,#000 79%)}
+.lz.rd>.lzo{-webkit-mask:radial-gradient(closest-side,transparent 82%,#000 96%);mask:radial-gradient(closest-side,transparent 82%,#000 96%)}
+/* капсула (бар): сжатие поперёк кромки — по вертикали сильно, по горизонтали слабо; маски по форме капсулы задаёт скрипт */
+#nbg .lz>.lzc{--s:1.08}
+#nbg .lz>.lzm{--sx:.97;--sy:.78}#nbg .lz>.lzr{--sx:.93;--sy:.56}#nbg .lz>.lzo{--sx:.88;--sy:.34}
+#nbg .lz>span:not(.lzc){-webkit-mask:var(--mk) 0 0/100% 100% no-repeat;mask:var(--mk) 0 0/100% 100% no-repeat}
+#nbg .lz>.lzm{--mk:var(--mm)}#nbg .lz>.lzr{--mk:var(--mr)}#nbg .lz>.lzo{--mk:var(--mo)}
+.act.a0 .lz{--lx:var(--a0x);--ly:var(--a0y)}.act.a1 .lz{--lx:var(--a1x);--ly:var(--a1y)}.act.a2 .lz{--lx:var(--a2x);--ly:var(--a2y)}
+#feed{--lw:var(--cw);--lh:var(--ch)}
+.act .lz:not(.ok){opacity:0}
+.act.like.done .lz{display:none}
+:root[data-rt] .lz,:root[data-perf=low] .lz{display:none}
 /* преломление (Chromium: Android и десктоп) — подставляется скриптом */
 .glass.refract{-webkit-backdrop-filter:var(--rf);backdrop-filter:var(--rf)}
 /* в прокручиваемом контенте — без backdrop-filter: стекло рисуется кромкой и бликами, скролл не тормозит */
@@ -481,8 +509,8 @@ body.kb .savebar{bottom:10px}
   <section class="view on" id="v-discover">
     <div class="scroller" id="feed" aria-label="Лента анкет"></div>
     <div class="topbar">
-      <button class="glass dk" id="rewind" aria-label="Вернуть прошлую анкету"><svg class="i"><use href="#undo"/></svg></button>
-      <button class="glass dk" id="openFilters" aria-label="Фильтры"><svg class="i"><use href="#sliders"/></svg><i class="fbadge" id="fdot" hidden></i></button>
+      <button class="glass dk" id="rewind" aria-label="Вернуть прошлую анкету"><span class="lz rd" aria-hidden="true"><span class="lzc"><i><img alt=""><b></b></i></span><span class="lzm"><i><img alt=""><b></b></i></span><span class="lzr"><i><img alt=""><b></b></i></span><span class="lzo"><i><img alt=""><b></b></i></span></span><svg class="i"><use href="#undo"/></svg></button>
+      <button class="glass dk" id="openFilters" aria-label="Фильтры"><span class="lz rd" aria-hidden="true"><span class="lzc"><i><img alt=""><b></b></i></span><span class="lzm"><i><img alt=""><b></b></i></span><span class="lzr"><i><img alt=""><b></b></i></span><span class="lzo"><i><img alt=""><b></b></i></span></span><svg class="i"><use href="#sliders"/></svg><i class="fbadge" id="fdot" hidden></i></button>
     </div>
   </section>
 
@@ -526,7 +554,7 @@ body.kb .savebar{bottom:10px}
   </section>
 
   <nav id="nav" class="dk" aria-label="Разделы">
-    <span class="nbg glass dk" id="nbg"></span>
+    <span class="nbg glass dk" id="nbg"><span class="lz" aria-hidden="true"><span class="lzc"><i><img alt=""><b></b></i></span><span class="lzm"><i><img alt=""><b></b></i></span><span class="lzr"><i><img alt=""><b></b></i></span><span class="lzo"><i><img alt=""><b></b></i></span></span></span>
     <span class="ind" id="ind"><i></i></span>
     <button data-v="likes" aria-label="Симпатии"><svg class="i"><use href="#likes"/></svg><span class="nb" id="nbLikes" hidden></span></button>
     <button data-v="chats" aria-label="Чаты"><svg class="i"><use href="#chat"/></svg><span class="nb" id="nbChats" hidden></span></button>
@@ -547,7 +575,7 @@ body.kb .savebar{bottom:10px}
 <script src="cities.js"></script>
 <script>
 {
-const VERSION='1.5.0';
+const VERSION='1.6.0';
 /* Ссылка на поддержку: укажите свой аккаунт или бота, например 'https://t.me/your_support'. Пусто — пункт покажет «не настроена». */
 const SUPPORT_URL='';
 
@@ -730,7 +758,7 @@ function go(v){
   navBtns.forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(curI!==TABS.indexOf(v))moveInd(true);
   nav.classList.toggle('dk',v==='discover');nbg.classList.toggle('dk',v==='discover');
   const key=v+':'+DV+':'+SV+':'+homeSt+':'+(Date.now()/6e4|0);if(TABKEY[v]!==key){TABKEY[v]=key;if(v==='likes')renderLikes();if(v==='chats')renderChats();if(v==='profile')renderProfile();if(v==='settings')renderSettings()}
-  setNav(false);tgBack();requestAnimationFrame(()=>{lens(nbg,'lgNav',8);segFix()})}
+  setNav(false);tgBack();requestAnimationFrame(()=>{lens(nbg,'lgNav',8);segFix()});clearTimeout(lzT);lzT=setTimeout(lzFixed,400)}
 // нажатие и перетаскивание «капли» по бару
 let nd=null;
 const slot=r=>(r.width-8)/5;
@@ -799,20 +827,21 @@ function card(p,i){return`<section class="card" data-id="${p.id}">
 <div class="info"><h2>${esc(p.name)}, ${p.age}${p.on?'<span class="dot" title="В сети"></span>':''}</h2>
 <p class="meta"><svg class="i" style="width:15px;height:15px"><use href="#pin"/></svg><span>${esc(cityName(p.city))}${near(p)?` · ${p.km} км`:''} · ${esc(p.job)}</span></p>
 <p class="bio">${esc(p.bio)}</p><div class="tags">${p.tags.map(t=>`<span class="glass dk">${t}</span>`).join('')}</div></div>
-<div class="acts"><button class="act like glass dk" data-a="like" aria-label="Нравится">${ic('heart')}</button>
-<button class="act glass dk" data-a="pass" aria-label="Не нравится">${ic('x','style="stroke-width:2.4"')}</button>
-<button class="act sm glass dk" data-a="report" aria-label="Пожаловаться">${ic('flag')}</button></div></section>`}
+<div class="acts"><button class="act like glass dk a0" data-a="like" aria-label="Нравится">${lzHTML()}${ic('heart')}</button>
+<button class="act glass dk a1" data-a="pass" aria-label="Не нравится">${lzHTML()}${ic('x','style="stroke-width:2.4"')}</button>
+<button class="act sm glass dk a2" data-a="report" aria-label="Пожаловаться">${lzHTML()}${ic('flag')}</button></div></section>`}
+const lzHTML=()=>`<span class="lz rd" aria-hidden="true">${["lzc","lzm","lzr","lzo"].map(c=>`<span class="${c}"><i><img alt="" decoding="async"><b></b></i></span>`).join("")}</span>`;
 function renderFeed(keep){
   const list=P.filter(p=>pass(p));
   feed.innerHTML=list.map(card).join('')+`<div class="empty card" style="background:var(--bg);color:var(--ink)"><div><div class="ico-big glass">${ic('discover')}</div>
 <h2>${list.length?'На сегодня всё':'Никого не нашлось'}</h2><p>${fActive()?'Попробуйте расширить фильтры — рядом есть ещё люди.':'Вы посмотрели все анкеты. Загляните позже.'}</p>
 ${fActive()?'<button class="btn pri" data-a="reset">Сбросить фильтры</button>':D.passed.length?'<button class="btn sec" data-a="again">Показать пропущенных</button>':''}</div></div>`;
-  if(!keep)feed.scrollTop=0;$('#fdot').hidden=!fActive();$('#rewind').style.opacity=D.history.length?1:.55;
+  if(!keep)feed.scrollTop=0;$('#fdot').hidden=!fActive();requestAnimationFrame(()=>{lzGeom();lzFixed();lzNear()});$('#rewind').style.opacity=D.history.length?1:.55;
 }
 function cardOf(el){return el.closest('.card[data-id]')}
 function showPhoto(ph,i){const imgs=$$('img',ph),n=imgs.length;i=Math.max(0,Math.min(n-1,i));
   if(+ph.dataset.i===i){if(!RM())ph.animate([{transform:'translateX(0)'},{transform:`translateX(${i?-8:8}px)`},{transform:'translateX(0)'}],{duration:220,easing:'ease-out'});return}
-  ph.dataset.i=i;imgs.forEach((im,k)=>im.classList.toggle('on',k===i));$$('.bars i',ph).forEach((b,k)=>b.classList.toggle('on',k===i));hapticSel()}
+  ph.dataset.i=i;imgs.forEach((im,k)=>im.classList.toggle('on',k===i));{const c=ph.closest('.card');lzFill(c);if(c===curCard())lzFixed()}$$('.bars i',ph).forEach((b,k)=>b.classList.toggle('on',k===i));hapticSel()}
 let pd=null,lastTap=0,tapT=null;
 feed.addEventListener('pointerdown',e=>{const ph=e.target.closest('.ph');if(!ph)return;pd={ph,x:e.clientX,y:e.clientY,t:Date.now(),moved:false}},{passive:true});
 feed.addEventListener('pointermove',e=>{if(pd&&(Math.abs(e.clientX-pd.x)>10||Math.abs(e.clientY-pd.y)>10))pd.moved=true},{passive:true});
@@ -1259,19 +1288,63 @@ function guardClose(){if(!TG||!tgv('6.2'))return;const need=!!(msgIn.value.trim(
   }catch(e){console.warn('TG init',e)}})();
 setTimeout(()=>$('#splash').classList.add('off'),TG&&['ios','android'].includes(TG.platform)?480:250);
 
-/* ---------- Преломление краёв (Chromium: Android и десктоп). На iOS — кромка и блики ---------- */
+/* ---------- Линза из копии фото: кнопки анкеты, верхние кнопки и бар над лентой (работает и на iPhone) ---------- */
+const curCard=()=>{const cs=$$('.card[data-id]',feed);if(!cs.length)return null;const i=Math.round(feed.scrollTop/Math.max(1,feed.clientHeight));return cs[i]&&cs[i].getBoundingClientRect().top===feed.getBoundingClientRect().top?cs[i]:cs[i]||null};
+const MKC=new Map();
+function pillMask(w,h,ins,soft){const key=[w,h,ins,soft].join(':');if(MKC.has(key))return MKC.get(key);
+  const r=Math.max(0,h/2-ins),iw=w-2*ins,ih=h-2*ins;
+  const p=`M${-soft*3},${-soft*3}H${w+soft*3}V${h+soft*3}H${-soft*3}Z M${ins+r},${ins}H${ins+iw-r}A${r},${r} 0 0 1 ${ins+iw-r},${ins+ih}H${ins+r}A${r},${r} 0 0 1 ${ins+r},${ins}Z`;
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><filter id="f" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="${soft}"/></filter><path fill-rule="evenodd" d="${p}" filter="url(#f)"/></svg>`;
+  const u=`url("data:image/svg+xml,${encodeURIComponent(svg)}")`;MKC.set(key,u);return u}
+const LZR=new Map(),LZQ=new Map();var lzBusy=0;
+function lzRaster(src){if(LZR.has(src))return Promise.resolve(LZR.get(src));if(LZQ.has(src))return LZQ.get(src);
+  // рисуем только когда лента стоит: не мешаем свайпу
+  const pr=new Promise(res=>{const run=()=>{if(performance.now()-lzBusy<260)return setTimeout(()=>idle(run),160);
+    raster(src,420,630).then(u=>{LZR.set(src,u);res(u)},()=>{LZR.set(src,src);res(src)})};idle(run)});LZQ.set(src,pr);return pr}
+function lzFill(c){if(!c||!c.dataset.id)return;const im=$('.ph img.on',c);if(!im)return;const src=im.getAttribute('src');
+  const put=u=>{if($('.ph img.on',c)!==im)return;$$('.lz img',c).forEach(m=>{if(m.getAttribute('src')!==u)m.src=u});$$('.lz',c).forEach(z=>z.classList.add('ok'))};
+  LZR.has(src)?put(LZR.get(src)):lzRaster(src).then(put)}
+function lzNear(){const c=curCard();if(!c)return;const n=c.nextElementSibling;lzFill(c);lzFill(n);lzFill(c.previousElementSibling);
+  const n2=n&&n.nextElementSibling,im=n2&&n2.dataset.id&&$('.ph img.on',n2);if(im)lzRaster(im.getAttribute('src'))}
+function lzGeom(){const c=$('.card[data-id]',feed);if(!c)return;const cr=c.getBoundingClientRect();if(!cr.width)return;
+  feed.style.setProperty('--cw',cr.width+'px');feed.style.setProperty('--ch',cr.height+'px');
+  $$('.act',c).forEach((b,k)=>{feed.style.setProperty(`--a${k}x`,(b.offsetLeft+b.parentElement.offsetLeft)+'px');feed.style.setProperty(`--a${k}y`,(b.offsetTop+b.parentElement.offsetTop)+'px')})}
+// верхние кнопки и бар лежат над текущей карточкой: копируем её фото, пока лента в покое
+function lzFixed(){const hosts=[...$$('.topbar .glass'),...(canRefract?[]:[nbg])];
+  const c=view==='discover'?curCard():null,img=c&&$('.ph img.on',c),u=img&&LZR.get(img.getAttribute('src'));
+  if(!u){hosts.forEach(h=>$('.lz',h).classList.add('off'));if(img)lzRaster(img.getAttribute('src')).then(()=>lzFixed());return}
+  const cr=c.getBoundingClientRect();
+  hosts.forEach(h=>{const z=$('.lz',h),r=h.getBoundingClientRect(),sc=r.width/Math.max(1,h.offsetWidth);
+    z.style.setProperty('--lx',(r.left-cr.left)/sc+'px');z.style.setProperty('--ly',(r.top-cr.top)/sc+'px');
+    z.style.setProperty('--lw',(cr.width/sc)+'px');z.style.setProperty('--lh',(cr.height/sc)+'px');
+    if(h===nbg){const w=h.offsetWidth,hh=h.offsetHeight;z.style.setProperty('--mm',pillMask(w,hh,hh*.4,hh*.1));z.style.setProperty('--mr',pillMask(w,hh,hh*.25,hh*.08));z.style.setProperty('--mo',pillMask(w,hh,hh*.1,hh*.05))}
+    $$('img',z).forEach(m=>{if(m.getAttribute('src')!==u)m.src=u});z.classList.remove('off')})}
+var lzT;feed.addEventListener('scroll',()=>{lzBusy=performance.now();$$('.topbar .lz,#nbg .lz').forEach(z=>z.classList.add('off'));clearTimeout(lzT);lzT=setTimeout(()=>{lzFixed();lzNear()},140)},{passive:true});
+nav.addEventListener('transitionend',e=>{if(e.target===nav&&e.propertyName==='transform')lzFixed()});
+
+/* ---------- Преломление краёв (Chromium: Android и десктоп). На iOS — линза из копии фото, кромка и блики ---------- */
+/* карта смещений по профилю скруглённой линзы: у самого края — сильный изгиб наружу, в центре — без искажений */
+const MAPC=new Map();
+function lensMap(w,h,r,bz){const key=w+'x'+h+':'+r+':'+bz;if(MAPC.has(key))return MAPC.get(key);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),id=x.createImageData(w,h),d=id.data;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const px=i+.5-w/2,py=j+.5-h/2,qx=Math.abs(px)-(w/2-r),qy=Math.abs(py)-(h/2-r);
+    const ox=Math.max(qx,0),oy=Math.max(qy,0),dist=-(Math.hypot(ox,oy)+Math.min(Math.max(qx,qy),0)-r);let dx=0,dy=0;
+    if(dist>=0&&dist<bz){let nx,ny;if(qx>0&&qy>0){const L=Math.hypot(ox,oy)||1;nx=ox/L*Math.sign(px);ny=oy/L*Math.sign(py)}else if(qx>qy){nx=Math.sign(px);ny=0}else{nx=0;ny=Math.sign(py)}
+      const t=1-dist/bz,m=t*t*(3-2*t)*t;dx=nx*m;dy=ny*m}
+    const k=(j*w+i)*4;d[k]=128+dx*127;d[k+1]=128+dy*127;d[k+2]=128;d[k+3]=255}
+  x.putImageData(id,0,0);const u=c.toDataURL();MAPC.set(key,u);return u}
 const canRefract=/Chrome\//.test(navigator.userAgent)&&!/iPhone|iPad|iPod/.test(navigator.userAgent)&&!LOWEND&&!matchMedia('(prefers-reduced-transparency: reduce)').matches
   &&CSS.supports('backdrop-filter','blur(1px)');
 function lens(el,id,blur){if(!el)return;if(!canRefract||S.rt){el.classList.remove('refract');return}
   const w=Math.round(el.offsetWidth),h=Math.round(el.offsetHeight);if(!w||!h)return;
   const sig=w+'x'+h+':'+S.glass;if(el._lsig===sig&&el.classList.contains('refract'))return;el._lsig=sig;
   const k={low:.6,mid:1.1,high:1.5}[S.glass]||1,rr=Math.min(h/2,w/2,28),e=Math.min(18,h/2.6),b={low:6,mid:1.5,high:.5}[S.glass]??1.5;
-  const map=`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><linearGradient id="r" x1="0" x2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#f00"/></linearGradient><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#000"/><stop offset="1" stop-color="#0f0"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="${e/2}"/></filter></defs><rect width="${w}" height="${h}" rx="${rr}" fill="url(#r)"/><rect width="${w}" height="${h}" rx="${rr}" fill="url(#g)" style="mix-blend-mode:screen"/><rect x="${e}" y="${e}" width="${w-2*e}" height="${h-2*e}" rx="${Math.max(0,rr-e)}" fill="#808080" filter="url(#b)"/></svg>`;
+  const bz=Math.round(Math.min(h*.46,w*.46,26)),mapU=lensMap(w,h,Math.round(rr),bz);
   let f=document.getElementById(id);if(!f){f=document.createElementNS('http://www.w3.org/2000/svg','filter');f.id=id;$('#lgdefs').appendChild(f)}
   f.setAttribute('x',0);f.setAttribute('y',0);f.setAttribute('width',w);f.setAttribute('height',h);f.setAttribute('filterUnits','userSpaceOnUse');f.setAttribute('color-interpolation-filters','sRGB');
-  f.innerHTML=`<feGaussianBlur in="SourceGraphic" stdDeviation="${b}" result="bl"/><feImage href="data:image/svg+xml;charset=utf-8,${encodeURIComponent(map)}" x="0" y="0" width="${w}" height="${h}" result="m"/><feDisplacementMap in="bl" in2="m" scale="${-Math.round(h*.7*k)}" xChannelSelector="R" yChannelSelector="G" result="d"/><feColorMatrix in="d" type="saturate" values="1.9"/>`;
+  f.innerHTML=`<feGaussianBlur in="SourceGraphic" stdDeviation="${b}" result="bl"/><feImage href="${mapU}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/><feDisplacementMap in="bl" in2="m" scale="${-Math.round(bz*1.7*k)}" xChannelSelector="R" yChannelSelector="G" result="d"/><feColorMatrix in="d" type="saturate" values="1.9"/>`;
   el.style.setProperty('--rf',`url(#${id}) brightness(1.04)`);el.classList.add('refract')}
-function lenses(){lens(nbg,'lgNav',8);$$('.topbar .glass').forEach((b,i)=>lens(b,'lgTop'+i,5));if(overlay==='chat'){lens($('.inp'),'lgInp',7);lens($('#sendBtn'),'lgSend',5)}}
+function lenses(){lens(nbg,'lgNav',8);if(canRefract)$('#nbg .lz').style.display='none';lzGeom();lzFixed();lzNear();if(overlay==='chat'){lens($('.inp'),'lgInp',7);lens($('#sendBtn'),'lgSend',5)}}
 
 /* ---------- Клавиатура: композер над клавиатурой, бар скрыт ---------- */
 const vv=window.visualViewport;
