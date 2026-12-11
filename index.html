@@ -2,34 +2,41 @@
 <html lang="ru" data-glass="mid" data-fs="m">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>One Love — знакомства</title>
-<meta name="description" content="One Love — мини-приложение знакомств в Telegram">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Знакомства</title>
+<meta name="theme-color" content="#ff2d55">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="js/config.js"></script>
 <script>
-/* ДО ПЕРВОГО РЕНДЕРА: применяем сохранённые настройки (localStorage — синхронная копия CloudStorage)
-   и разворачиваем Mini App, чтобы не было мигания темы и шапки. */
+/* ДО ПЕРВОГО РЕНДЕРА: сохранённые настройки (localStorage — синхронная копия CloudStorage),
+   платформа, режим производительности, полный экран. Без мигания темы и шапки. */
 (function(){
-  var d=document.documentElement,S={};
-  try{S=JSON.parse(localStorage.getItem('ol:settings')||'{}')||{}}catch(e){}
-  var W=window.Telegram&&window.Telegram.WebApp,inTG=!!(W&&W.initData!==undefined&&W.platform&&W.platform!=='unknown');
+  var d=document.documentElement,S={},ua=navigator.userAgent;
+  try{S=JSON.parse(localStorage.getItem('om2:settings')||'{}')||{}}catch(e){}
+  var W=window.Telegram&&window.Telegram.WebApp,inTG=!!(W&&W.platform&&W.platform!=='unknown');
   var th=S.theme||'system';
   if(th==='system'){if(inTG&&W.colorScheme)d.setAttribute('data-theme',W.colorScheme)}else d.setAttribute('data-theme',th);
   d.setAttribute('data-glass',S.glass||'mid');d.setAttribute('data-fs',S.font||'m');
-  if(S.solid)d.setAttribute('data-solid','');if(S.motion)d.setAttribute('data-motion','reduce');
+  if(S.solid)d.setAttribute('data-solid','');if(S.motion)d.setAttribute('data-motion','reduce');if(S.navLabels)d.setAttribute('data-navl','');
+  /* производительность: слабые Android и «уменьшить прозрачность» в системе → low; мощные → high */
+  var andr=/Android/i.test(ua),mem=navigator.deviceMemory||8,cpu=navigator.hardwareConcurrency||8,wv=/; wv\)/.test(ua);
+  var rt=window.matchMedia&&matchMedia('(prefers-reduced-transparency: reduce)').matches;
+  var perf=(rt||(andr&&(mem<=4||cpu<=4||wv)))?'low':(andr&&cpu<8)?'mid':'high';
+  d.setAttribute('data-perf',perf);
+  var bf=window.CSS&&CSS.supports&&(CSS.supports('backdrop-filter','blur(1px)')||CSS.supports('-webkit-backdrop-filter','blur(1px)'));
+  if(!bf)d.classList.add('no-bf');
   if(!inTG)return;
-  d.classList.add('tg','tg-'+W.platform);
+  var p=W.platform,cls=p==='ios'?'tg-ios':(p==='android'||p==='android_x')?'tg-android':'tg-desktop';
+  d.classList.add('tg',cls,'tgp-'+p);
   var v=function(x){return !!(W.isVersionAtLeast&&W.isVersionAtLeast(x))};
-  var mob=['ios','android','android_x'].indexOf(W.platform)>-1;
+  var mob=cls!=='tg-desktop';
   try{W.ready()}catch(e){}
   try{W.expand()}catch(e){}
-  try{if(v('7.7')&&W.disableVerticalSwipes)W.disableVerticalSwipes()}catch(e){}      // свайп вниз не закрывает приложение
-  try{if(S.fs!==false&&mob&&v('8.0')&&W.requestFullscreen&&!W.isFullscreen)W.requestFullscreen()}catch(e){} // полный экран, где поддерживается
+  try{if(v('7.7')&&W.disableVerticalSwipes)W.disableVerticalSwipes()}catch(e){}            // свайп вниз не закрывает приложение
+  try{if(S.fs!==false&&mob&&v('8.0')&&W.requestFullscreen&&!W.isFullscreen)W.requestFullscreen()}catch(e){} // полный экран: только телефоны, 8.0+
   if(W.isFullscreen)d.classList.add('tg-fs');
 })();
 </script>
@@ -38,13 +45,15 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
 <!-- Иконки Lucide v1.90.0 (ISC License, https://lucide.dev) -->
+<defs id="fxdefs"></defs>
 <symbol id="i-heart" viewBox="0 0 24 24"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
 <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
 <symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
 <symbol id="i-message-circle" viewBox="0 0 24 24"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
-<symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3" style="fill:var(--ih,none)"/></symbol>
+<symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></symbol>
 <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
 <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
 <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
@@ -54,47 +63,56 @@
 <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></symbol>
 <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-check-check" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
 <symbol id="i-sun-moon" viewBox="0 0 24 24"><path d="M12 2v2"/><path d="M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715"/><path d="M16 12a4 4 0 0 0-4-4"/><path d="m19 5-1.256 1.256"/><path d="M20 12h2"/></symbol>
-<symbol id="i-type" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
 <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
 <symbol id="i-vibrate" viewBox="0 0 24 24"><path d="m2 8 2 2-2 2 2 2-2 2"/><path d="m22 8-2 2 2 2-2 2 2 2"/><rect x="8" y="5" width="8" height="14" rx="2"/></symbol>
 <symbol id="i-bell" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></symbol>
 <symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
-<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3" style="fill:var(--ih,none)"/></symbol>
 <symbol id="i-trash-2" viewBox="0 0 24 24"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
 <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
 <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
 <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></symbol>
 <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M4.929 4.929 19.07 19.071"/></symbol>
-<symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
 <symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
-<symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"/></symbol>
 <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol>
 <symbol id="i-smartphone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
 <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
-<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
-<symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
 <symbol id="i-search-x" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
 <symbol id="i-droplet" viewBox="0 0 24 24"><path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7"/></symbol>
 <symbol id="i-a-large-small" viewBox="0 0 24 24"><path d="m15 16 2.536-7.328a1.02 1.02 1 0 1 1.928 0L22 16"/><path d="M15.697 14h5.606"/><path d="m2 16 4.039-9.69a.5.5 0 0 1 .923 0L11 16"/><path d="M3.304 13h6.392"/></symbol>
-<symbol id="i-messages-square" viewBox="0 0 24 24"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/></symbol>
 <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
-<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-crown" viewBox="0 0 24 24"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"><path d="M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z"/></symbol>
+<symbol id="i-dumbbell" viewBox="0 0 24 24"><path d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"/><path d="m2.5 21.5 1.4-1.4"/><path d="m20.1 3.9 1.4-1.4"/><path d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"/><path d="m9.6 14.4 4.8-4.8"/></symbol>
+<symbol id="i-mountain" viewBox="0 0 24 24"><path d="M9.895 2.553a1 1 0 0 0-1.777-.021l-.061.135-6 17A1 1 0 0 0 3 21h18a1 1 0 0 0 .942-1.336l-5-14a1 1 0 0 0-1.717-.296l-1.208 1.993a1 1 0 0 1-1.752-.067z"/></symbol>
+<symbol id="i-utensils" viewBox="0 0 24 24"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2zm0 0v7"/></symbol>
+<symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+<symbol id="i-gamepad-2" viewBox="0 0 24 24"><line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258q-.01-.075-.017-.151A4 4 0 0 0 17.32 5"/></symbol>
+<symbol id="i-paw-print" viewBox="0 0 24 24"><circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045q-.64-2.065-2.7-2.705A3.5 3.5 0 0 1 5.5 10Z"/></symbol>
+<symbol id="i-briefcase" viewBox="0 0 24 24"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></symbol>
+<symbol id="i-user-x" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" x2="22" y1="8" y2="13"/><line x1="22" x2="17" y1="8" y2="13"/></symbol>
+<symbol id="i-life-buoy" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/><circle cx="12" cy="12" r="4"/></symbol>
+<symbol id="i-image-plus" viewBox="0 0 24 24"><path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/></symbol>
+<symbol id="i-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
 </svg>
 
 <div id="app">
-  <div id="splash" aria-hidden="true"><div><span class="logo"><svg class="i"><use href="#i-heart"/></svg></span><b>One Love</b></div></div>
+  <div id="splash" aria-hidden="true"><div><span class="logo fillic"><svg class="i"><use href="#i-heart"/></svg></span><b data-app-name></b></div></div>
 
   <!-- Лента -->
   <section class="view on" id="v-feed" data-tab="feed">
     <div class="scroller" id="feed" aria-label="Лента анкет"></div>
     <div class="fbar">
-      <span class="brand glass photo"><svg class="i"><use href="#i-heart"/></svg>One Love</span>
-      <button class="ibtn glass photo tap" id="rewind" aria-label="Вернуть прошлую анкету"><svg class="i"><use href="#i-undo-2"/></svg></button>
+      <button class="ibtn glass photo tap" id="rewind" aria-label="Вернуть прошлую анкету" title="Вернуть прошлую анкету"><svg class="i"><use href="#i-undo-2"/></svg></button>
+      <button class="ibtn glass photo tap" id="openFilters" aria-label="Фильтры" title="Фильтры"><svg class="i"><use href="#i-sliders-horizontal"/></svg><i class="fdot" id="fdot" hidden></i></button>
     </div>
   </section>
 
@@ -103,31 +121,31 @@
   <section class="view" id="v-profile" data-tab="profile"><div class="hbar glass strong" aria-hidden="true">Профиль</div><div class="scroller pad" id="profileBox"></div></section>
   <section class="view" id="v-settings" data-tab="settings"><div class="hbar glass strong" aria-hidden="true">Настройки</div><div class="scroller pad" id="setBox"></div></section>
 
+  <div class="savebar glass strong" id="saveBar"><button class="btn glass tap" id="pCancel">Отменить</button><button class="btn pri tap" id="pSave">Сохранить</button></div>
+
   <!-- Диалог -->
   <section class="view overlay" id="v-chat" aria-label="Диалог">
     <div class="hd">
-      <button class="ibtn glass tap back" data-back aria-label="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button>
-      <button class="who glass strong tap" id="chatWho"></button>
-      <button class="ibtn glass tap" id="chatSearch" aria-label="Поиск по сообщениям"><svg class="i"><use href="#i-search"/></svg></button>
-      <button class="ibtn glass tap" id="chatMore" aria-label="Действия"><svg class="i"><use href="#i-ellipsis"/></svg></button>
+      <button class="ibtn glass tap back" data-back aria-label="Назад" title="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button>
+      <button class="who glass strong tap" id="chatWho" aria-label="Профиль собеседника"></button>
+      <button class="ibtn glass tap" id="chatSearch" aria-label="Поиск по сообщениям" title="Поиск по сообщениям"><svg class="i"><use href="#i-search"/></svg></button>
+      <button class="ibtn glass tap" id="chatMore" aria-label="Действия" title="Действия"><svg class="i"><use href="#i-ellipsis"/></svg></button>
       <div class="sbar">
         <label class="sfield glass strong"><svg class="i"><use href="#i-search"/></svg>
-          <input id="csIn" type="search" placeholder="Поиск по сообщениям" aria-label="Поиск по сообщениям" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false">
-          <button class="clr tap" id="csClr" type="button" aria-label="Очистить" hidden><svg class="i"><use href="#i-x"/></svg></button></label>
-        <button class="cancel glass tap" id="csClose">Отмена</button>
+          <input id="csIn" type="search" placeholder="Поиск в чате" aria-label="Поиск в чате" enterkeyhint="search" inputmode="search" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+        <button class="ibtn glass tap" id="csClose" aria-label="Закрыть поиск" title="Закрыть поиск"><svg class="i"><use href="#i-x"/></svg></button>
       </div>
     </div>
-    <div class="nores glass strong" id="noRes" role="status" hidden><svg class="i"><use href="#i-search-x"/></svg>Ничего не найдено</div>
     <div id="msgs" aria-live="polite"></div>
     <div class="comp">
       <form class="bar" id="composer">
-        <label class="inp glass"><textarea id="msgIn" rows="1" placeholder="Сообщение" aria-label="Сообщение" enterkeyhint="send"></textarea></label>
-        <button class="sendb glass tap" id="sendBtn" type="submit" aria-label="Отправить"><svg class="i mic"><use href="#i-mic"/></svg><svg class="i snd"><use href="#i-arrow-up"/></svg></button>
+        <label class="inp glass"><textarea id="msgIn" rows="1" placeholder="Сообщение" aria-label="Сообщение" enterkeyhint="send" inputmode="text"></textarea></label>
+        <button class="sendb glass tap" id="sendBtn" type="submit" aria-label="Записать голосовое"><svg class="i mic"><use href="#i-mic"/></svg><svg class="i snd"><use href="#i-arrow-up"/></svg></button>
       </form>
       <div class="snav glass strong">
-        <span id="sCount" role="status">Введите текст для поиска</span>
-        <button class="tap" id="sUp" aria-label="Предыдущее совпадение (раньше)"><svg class="i"><use href="#i-chevron-up"/></svg></button>
-        <button class="tap" id="sDn" aria-label="Следующее совпадение (позже)"><svg class="i"><use href="#i-chevron-down"/></svg></button>
+        <span id="sCount" role="status">Введите слово для поиска</span>
+        <button class="tap" id="sUp" aria-label="Предыдущее совпадение" title="Раньше"><svg class="i"><use href="#i-chevron-up"/></svg></button>
+        <button class="tap" id="sDn" aria-label="Следующее совпадение" title="Позже"><svg class="i"><use href="#i-chevron-down"/></svg></button>
       </div>
     </div>
   </section>
@@ -135,25 +153,21 @@
   <!-- Выбор города -->
   <section class="view overlay" id="v-city" aria-label="Выбор города">
     <div class="hd">
-      <div class="top"><button class="ibtn glass tap back" data-back aria-label="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button><div class="ttl">Ваш город</div></div>
+      <div class="top"><button class="ibtn glass tap back" data-back aria-label="Назад" title="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button><div class="ttl">Ваш город</div></div>
       <label class="sfield glass strong"><svg class="i"><use href="#i-search"/></svg>
-        <input id="cityIn" type="search" placeholder="Найти город России" aria-label="Поиск города" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+        <input id="cityIn" type="search" placeholder="Город России" aria-label="Поиск города" inputmode="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
         <button class="clr tap" id="cityClr" type="button" aria-label="Очистить" hidden><svg class="i"><use href="#i-x"/></svg></button></label>
     </div>
     <div class="scroller" id="cityList" role="listbox" aria-label="Города России"></div>
   </section>
 
-  <nav id="nav" class="glass" aria-label="Разделы">
-    <span class="ind" id="ind"><i></i></span>
-    <button class="tap on" data-v="feed" aria-label="Лента"><svg class="i"><use href="#i-flame"/></svg><span class="tl">Лента</span></button>
-    <button class="tap" data-v="likes" aria-label="Симпатии"><svg class="i"><use href="#i-heart"/></svg><span class="tl">Симпатии</span><span class="nb" id="nbLikes" hidden></span></button>
-    <button class="tap" data-v="chats" aria-label="Чаты"><svg class="i"><use href="#i-message-circle"/></svg><span class="tl">Чаты</span><span class="nb" id="nbChats" hidden></span></button>
-    <button class="tap" data-v="profile" aria-label="Профиль"><svg class="i"><use href="#i-user"/></svg><span class="tl">Профиль</span></button>
-    <button class="tap" data-v="settings" aria-label="Настройки"><svg class="i"><use href="#i-settings"/></svg><span class="tl">Настройки</span></button>
-  </nav>
+  <nav id="nav" class="glass photo" aria-label="Разделы"></nav>
 
+  <div id="match" role="dialog" aria-modal="true" aria-label="Это пара"></div>
   <div class="scrim" id="scrim"></div>
   <div class="sheet glass strong" id="sheet" role="dialog" aria-modal="true"></div>
+  <div class="popc" id="popc"></div>
+  <div class="pop glass strong" id="pop" role="menu"></div>
   <button id="notif" class="glass strong tap" aria-live="polite"></button>
   <div id="toast" class="glass strong" role="status"></div>
 </div>
