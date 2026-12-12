@@ -1,839 +1,1586 @@
-/* One More — Telegram Mini App. Логика интерфейса (vanilla JS, без сборки). */
-'use strict';
-(function(){
+/* One More — Telegram Mini App знакомств (демо) на Liquid Glass.
+   Экраны, тексты и поведение — как в версии 1.7.0, с правками 3.0; стекло — движок js/lg.js. */
+(function () {
+  'use strict';
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const ic = (n, cls = '') => `<svg class="i${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('om:' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('om:' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+    del(k) { try { localStorage.removeItem('om:' + k); } catch (e) {} },
+  };
+  /* поиск: регистр не важен, «ё» = «е»; длина строки сохраняется — индексы совпадают с оригиналом */
+  const NORM = (s) => { let o = ''; for (let i = 0; i < s.length; i++) { let c = s[i].toLowerCase(); if (c.length !== 1) c = s[i]; o += c === 'ё' ? 'е' : c; } return o; };
+  const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+  const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const n1 = n % 10; return n > 10 && n < 20 ? c : n1 > 1 && n1 < 5 ? b : n1 === 1 ? a : c; };
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 1200 }) : (f) => setTimeout(f, 40);
+  const root = document.documentElement;
+  const app = $('#app');
+  $$('[data-app-name]').forEach((e) => (e.textContent = APP_NAME));
+  document.title = APP_NAME + ' — знакомства';
 
-/* =========================================================
-   УТИЛИТЫ
-   ========================================================= */
-const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
-const ic=(n,attr='')=>`<svg ${/class=/.test(attr)?'':'class="i" '}${attr} aria-hidden="true"><use href="#i-${n}"/></svg>`;
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const store={
-  get(k,d){try{const v=localStorage.getItem('om2:'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
-  set(k,v){try{localStorage.setItem('om2:'+k,JSON.stringify(v));return true}catch(e){return false}},
-  del(k){try{localStorage.removeItem('om2:'+k)}catch(e){}}};
-/* Поиск: без учёта регистра, «ё» = «е». Длина строки сохраняется — индексы совпадают с оригиналом. */
-const NORM=s=>{let o='';for(const ch of String(s)){let c=ch.toLowerCase();if(c.length!==ch.length)c=ch;o+=(c==='ё'?'е':c)}return o};
-const plural=(n,a,b,c)=>{n=Math.abs(n)%100;const n1=n%10;return n>10&&n<20?c:n1>1&&n1<5?b:n1===1?a:c};
-const debounce=(fn,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}};
-const idle=window.requestIdleCallback?(f=>requestIdleCallback(f,{timeout:600})):(f=>setTimeout(f,30));
-const now=Date.now(),MIN=6e4,HOUR=36e5,DAY=864e5;
-const pad=n=>String(n).padStart(2,'0');
-const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
-const rel=t=>{const d=Date.now()-t;if(d<MIN)return'только что';if(d<HOUR)return Math.floor(d/MIN)+' мин назад';if(d<DAY)return Math.floor(d/HOUR)+' ч назад';if(d<2*DAY)return'вчера';return new Date(t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})};
-const shortT=t=>{const d=new Date(t);if(d.toDateString()===new Date().toDateString())return hm(t);if(Date.now()-t<2*DAY)return'вчера';return d.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})};
-const dayLbl=t=>{const d=new Date(t);if(d.toDateString()===new Date().toDateString())return'Сегодня';if(d.toDateString()===new Date(Date.now()-DAY).toDateString())return'Вчера';return d.toLocaleDateString('ru-RU',{day:'numeric',month:'long'})};
-const root=document.documentElement;
-const PERF=root.getAttribute('data-perf')||'mid';
+  /* ---------- Telegram ---------- */
+  const TG = (() => { const W = window.Telegram && window.Telegram.WebApp; return W && W.platform && W.platform !== 'unknown' ? W : null; })();
+  const tgv = (x) => !!(TG && TG.isVersionAtLeast && TG.isVersionAtLeast(x));
+  const MOBILE_TG = !!(TG && ['ios', 'android', 'android_x'].includes(TG.platform));
+  const ANDROID = root.classList.contains('tg-android');
+  const FINE = matchMedia('(pointer:fine)').matches && !matchMedia('(hover:none)').matches;
+  const hex = (c) => { const m = String(c).match(/\d+(\.\d+)?/g); return m ? '#' + m.slice(0, 3).map((n) => Math.round(+n).toString(16).padStart(2, '0')).join('') : '#000000'; };
 
-/* =========================================================
-   TELEGRAM
-   ========================================================= */
-const W=window.Telegram&&window.Telegram.WebApp;
-const TG=W&&W.platform&&W.platform!=='unknown'?W:null;
-const tgv=x=>!!(TG&&TG.isVersionAtLeast&&TG.isVersionAtLeast(x));
-const ANDROID=TG?/android/.test(TG.platform):/Android/i.test(navigator.userAgent);
-const MOBILE=TG?['ios','android','android_x'].includes(TG.platform):/Android|iPhone|iPad/i.test(navigator.userAgent);
-const FINE=matchMedia('(pointer:fine)').matches&&!matchMedia('(hover:none)').matches;
-const CAN_FS=!!(TG&&MOBILE&&tgv('8.0')&&TG.requestFullscreen);
-const CAN_CLOUD=!!(TG&&tgv('6.9')&&TG.CloudStorage);
-const TG_HAPTIC=!!(TG&&tgv('6.1')&&TG.HapticFeedback);
-const CAN_HAPTIC=TG_HAPTIC||(ANDROID&&'vibrate' in navigator);
+  /* ---------- Настройки ---------- */
+  const DEF_S = { theme: 'system', font: 'm', glass: 'mid', rt: false, contrast: false, haptic: true, motion: false, full: true, nMsg: true, nMatch: true, nSound: true, nVibe: true, nPreview: true, city: 1 };
+  let S = { ...DEF_S, ...store.get('settings', {}) };
+  const RM = () => !!S.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  LG.reduceMotion = RM;
+  const hasTH = () => !!(TG && TG.HapticFeedback && tgv('6.1'));
+  const vib = (p) => { if (!hasTH() && ANDROID && navigator.vibrate) try { navigator.vibrate(p); } catch (e) {} };
+  function haptic(k = 'light') { if (!S.haptic) return; if (hasTH()) { try { TG.HapticFeedback.impactOccurred(k); } catch (e) {} } else vib(k === 'heavy' ? 22 : k === 'medium' ? 14 : 8); }
+  function hapticSel() { if (!S.haptic) return; if (hasTH()) { try { TG.HapticFeedback.selectionChanged(); } catch (e) {} } else vib(5); }
+  function hapticNote(t) { if (!S.haptic) return; if (hasTH()) { try { TG.HapticFeedback.notificationOccurred(t); } catch (e) {} } else vib(t === 'error' ? [10, 50, 10] : 16); }
+  LG.haptic = haptic;
+  LG.hapticSel = hapticSel;
+  let SV = 0;
+  function saveSettings() {
+    SV++;
+    store.set('settings', S);
+    if (TG && tgv('6.9') && TG.CloudStorage) { try { TG.CloudStorage.setItem('settings', JSON.stringify(S), () => {}); } catch (e) {} }
+  }
+  const sysDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
+  const effDark = () => (S.theme === 'system' ? (TG && TG.colorScheme ? TG.colorScheme === 'dark' : sysDark()) : S.theme === 'dark');
+  let thT;
+  function applySettings(animTheme) {
+    if (animTheme && !RM()) { root.classList.add('theming'); clearTimeout(thT); thT = setTimeout(() => root.classList.remove('theming'), 380); }
+    root.setAttribute('data-theme', effDark() ? 'dark' : 'light');
+    root.setAttribute('data-glass', S.glass);
+    root.setAttribute('data-fs', S.font);
+    root.toggleAttribute('data-rt', !!S.rt);
+    root.toggleAttribute('data-contrast', !!S.contrast);
+    if (S.motion) root.setAttribute('data-motion', 'reduce'); else root.removeAttribute('data-motion');
+    requestAnimationFrame(() => lenses());
+    requestAnimationFrame(paintTG);
+  }
+  function paintTG() {
+    if (!TG) return;
+    const bg = hex(getComputedStyle(document.body).backgroundColor);
+    try {
+      if (tgv('6.1')) { TG.setHeaderColor(bg); TG.setBackgroundColor(bg); }
+      if (tgv('7.10')) TG.setBottomBarColor(bg);
+    } catch (e) {}
+  }
+  const mqDark = matchMedia('(prefers-color-scheme: dark)');
+  if (mqDark.addEventListener) mqDark.addEventListener('change', () => { if (S.theme === 'system' && !TG) applySettings(true); });
 
-/* =========================================================
-   НАСТРОЙКИ: CloudStorage + копия в localStorage
-   ========================================================= */
-const DEF_S={theme:'system',font:'m',glass:'mid',solid:false,navLabels:false,haptic:true,motion:false,fs:true,
-  nOn:true,nMsg:true,nLike:true,nPreview:true,nSound:true,nVibe:true,botMsgs:false,city:1};
-let S={...DEF_S,...store.get('settings',{})};
-function cloudGet(key,timeout=700){return new Promise(res=>{if(!CAN_CLOUD)return res(null);let done=false;
-  const t=setTimeout(()=>{done=true;res(null)},timeout);
-  try{TG.CloudStorage.getItem(key,(err,val)=>{if(done)return;clearTimeout(t);res(!err&&val?val:null)})}catch(e){clearTimeout(t);res(null)}})}
-function cloudSet(key,val){if(!CAN_CLOUD)return;try{TG.CloudStorage.setItem(key,val,()=>{})}catch(e){}}
-function saveSettings(){store.set('settings',S);cloudSet('settings',JSON.stringify(S))}
-const RM=()=>S.motion||matchMedia('(prefers-reduced-motion: reduce)').matches;
-const sysDark=matchMedia('(prefers-color-scheme: dark)');
-function effTheme(){if(S.theme!=='system')return S.theme;if(TG&&TG.colorScheme)return TG.colorScheme;return sysDark.matches?'dark':'light'}
-let themingT;
-function applySettings(anim){
-  if(anim&&!RM()){root.classList.add('theming');clearTimeout(themingT);themingT=setTimeout(()=>root.classList.remove('theming'),280)}
-  if(S.theme==='system'){TG&&TG.colorScheme?root.setAttribute('data-theme',TG.colorScheme):root.removeAttribute('data-theme')}
-  else root.setAttribute('data-theme',S.theme);
-  root.setAttribute('data-glass',S.glass);root.setAttribute('data-fs',S.font);
-  root.toggleAttribute('data-solid',!!S.solid);root.toggleAttribute('data-navl',!!S.navLabels);
-  S.motion?root.setAttribute('data-motion','reduce'):root.removeAttribute('data-motion');
-  requestAnimationFrame(()=>{paintTG();segFix(false);navGeom(true)});
-}
-function paintTG(){if(!TG)return;const bg=effTheme()==='dark'?'#000000':'#f2f2f7';
-  try{if(tgv('6.1')){TG.setHeaderColor(bg);TG.setBackgroundColor(bg)}if(tgv('7.10'))TG.setBottomBarColor(bg)}catch(e){}}
-function haptic(kind='light'){if(!S.haptic)return;
-  try{if(TG_HAPTIC)TG.HapticFeedback.impactOccurred(kind);else if(ANDROID&&navigator.vibrate)navigator.vibrate(kind==='heavy'||kind==='rigid'?18:8)}catch(e){}}
-function hapticSel(){if(!S.haptic)return;try{if(TG_HAPTIC)TG.HapticFeedback.selectionChanged();else if(ANDROID&&navigator.vibrate)navigator.vibrate(4)}catch(e){}}
-function hapticNote(t='success'){if(!S.haptic&&t!=='notify')return;try{if(TG_HAPTIC)TG.HapticFeedback.notificationOccurred(t==='notify'?'success':t);else if(ANDROID&&navigator.vibrate)navigator.vibrate([10,40,10])}catch(e){}}
+  /* ---------- Города (только Россия, из cities.js) ---------- */
+  const CITIES = (window.RU_CITIES || []).map(([id, name, nick, reg, clar, pop]) => ({ id, name, nick, reg, clar, pop, k: NORM(name), kn: NORM(nick || ''), kr: NORM(reg || '') }));
+  const CMAP = new Map(CITIES.map((c) => [c.id, c]));
+  const cityName = (id) => { const c = CMAP.get(+id); return c ? c.clar || c.name : 'Город не выбран'; };
+  if (!CMAP.has(+S.city)) S.city = CMAP.has(1) ? 1 : (CITIES[0] && CITIES[0].id) || 1;
+  const near = (p) => p.city === +S.city;
 
-/* =========================================================
-   ГОРОДА (только из cities.js)
-   ========================================================= */
-const CITIES=(window.RU_CITIES||[]).map(([id,name,nick,reg,clar,pop])=>({id,name,nick,reg,clar,pop,k:NORM(name),kn:NORM(nick),kr:NORM(reg)}));
-const CMAP=new Map(CITIES.map(c=>[c.id,c]));
-const cityName=id=>{const c=CMAP.get(+id);return c?c.name:'Не выбран'};
-if(!CMAP.has(+S.city))S.city=CITIES[0]?.id||1;
-const near=p=>p.city===+S.city;
+  /* ---------- Данные ---------- */
+  const now = Date.now(), M = 6e4, H = 36e5, DAY = 864e5;
+  function seed() {
+    const t0 = now - 2 * DAY;
+    return {
+      liked: [], passed: [], blocked: [], hidden: [], history: [], premium: false, likedAt: {}, reports: [],
+      likedMe: [[1, now - 12 * M], [25, now - 40 * M], [8, now - 2 * H], [17, now - 3 * H], [5, now - 5 * H], [29, now - 9 * H], [11, now - 26 * H], [3, now - 2 * DAY], [2, now - 5 * H]],
+      matches: { 3: now - 2 * DAY - 2 * H, 2: now - 4 * H },
+      chats: {
+        3: { unread: 0, msgs: H3.map(([me, t], i) => ({ id: i + 1, me, t, at: t0 + i * ((26 * H) / H3.length), read: me ? 1 : undefined })) },
+        2: { unread: 2, msgs: [{ id: 1, me: 0, t: 'Привет 🙂', at: now - 3 * H }, { id: 2, me: 0, t: 'Как проходит воскресенье?', at: now - 2.8 * H }] },
+      },
+    };
+  }
+  const DEF_F = { amin: 18, amax: 40, dist: 200, gender: 'all', city: 'any', online: false, tags: [] };
+  const DATA_VER = 3;
+  if (store.get('dataVer', 0) !== DATA_VER) { store.del('data'); store.del('filters'); store.set('dataVer', DATA_VER); }
+  let D = { ...seed(), ...store.get('data', {}) };
+  let F = { ...DEF_F, ...store.get('filters', {}) };
+  if (!['any', 'mine'].includes(F.city)) F.city = 'any';
+  F.tags = (F.tags || []).filter((t) => ALL_INTERESTS.includes(t));
+  const DEF_ME = () => ({ name: '', age: '', job: '', bio: '', tags: [], photos: [art(99, 'm', 220, 0)] });
+  let ME = { ...DEF_ME(), ...store.get('me', {}) };
+  delete ME.city;
+  ME.tags = (ME.tags || []).filter((t) => ALL_INTERESTS.includes(t)).slice(0, MAX_INTERESTS);
+  let DV = 0;
+  const save = () => { DV++; store.set('data', D); };
 
-/* =========================================================
-   ДАННЫЕ (демо): лайки, пары, чаты, фильтры, профиль
-   ========================================================= */
-function seed(){const t0=now-2*DAY;return{liked:[],likedAt:{},passed:[],history:[],blocked:[],hidden:[],reports:[],premium:false,
-  likedMe:[[1,now-12*MIN],[25,now-40*MIN],[8,now-2*HOUR],[17,now-3*HOUR],[5,now-5*HOUR],[29,now-9*HOUR],[11,now-26*HOUR],[3,now-2*DAY-3*HOUR],[2,now-5*HOUR]],
-  matches:{3:now-2*DAY-2*HOUR,2:now-4*HOUR},
-  chats:{3:{unread:0,msgs:H3.map(([me,t],i)=>({id:i+1,me,t,at:t0+i*(26*HOUR/H3.length),read:me?1:0}))},
-         2:{unread:2,msgs:[{id:1,me:0,t:'Привет 🙂',at:now-3*HOUR},{id:2,me:0,t:'Как проходит воскресенье? Ёлку уже нарядил?',at:now-2.8*HOUR}]}}}}
-let D=store.get('data',null)||seed();
-const DEF_F={amin:18,amax:60,dist:200,gender:'all',city:'any',online:false,tags:[]};
-let F={...DEF_F,...store.get('filters',{})};
-const MY_PH=art(99,'m',220,0);
-const DEF_ME=()=>({name:'',age:'',job:'',bio:'',tags:[],photos:[MY_PH]});
-let ME={...DEF_ME(),...store.get('me',{})};
-const saveD=()=>store.set('data',D);
-const fem=p=>p.g==='f';
-const byIdSafe=id=>byId(+id);
+  /* ---------- Растровые копии SVG-портретов: в свободное время, пока ничего не прокручивается ---------- */
+  function raster(src, w, h) {
+    return new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          c.getContext('2d').drawImage(im, 0, 0, w, h);
+          c.toBlob((b) => (b ? res(URL.createObjectURL(b)) : rej()), 'image/jpeg', 0.86);
+        } catch (e) { rej(e); }
+      };
+      im.onerror = rej;
+      im.src = src;
+    });
+  }
+  const RAS = new Map();
+  const rq = [];
+  let rBusy = false;
+  let scrollBusy = 0;
+  function pump() {
+    if (rBusy || !rq.length) return;
+    rBusy = true;
+    idle(async () => {
+      if (performance.now() - scrollBusy < 220) { rBusy = false; setTimeout(pump, 220); return; }
+      const job = rq.shift();
+      if (!RAS.has(job.key)) {
+        try { RAS.set(job.key, await raster(job.src, job.w, job.h)); } catch (e) { RAS.set(job.key, job.src); }
+      }
+      job.cbs.forEach((f) => f(RAS.get(job.key)));
+      rBusy = false;
+      pump();
+    });
+  }
+  function rasterize(src, w, h, done) {
+    const key = src + '@' + w;
+    if (RAS.has(key)) { done && done(RAS.get(key)); return RAS.get(key); }
+    let job = rq.find((j) => j.key === key);
+    if (!job) { job = { key, src, w, h, cbs: [] }; rq.push(job); }
+    if (done) job.cbs.push(done);
+    pump();
+    return null;
+  }
+  const thumb = (p) => rasterize(p.ph[0], 240, 360) || p.ph[0];
+  const PW = 720, PH = 1080;
+  const photo = (src) => RAS.get(src + '@' + PW) || src;
 
-/* Миниатюры: SVG-портреты переводим в лёгкий JPEG в свободное время */
-const THUMB=new Map(),thq=[];let thBusy=false;
-function raster(src,w,h){return new Promise((res,rej)=>{const im=new Image();im.decoding='async';im.onload=()=>{try{const c=document.createElement('canvas');c.width=w;c.height=h;
-  c.getContext('2d').drawImage(im,0,0,w,h);c.toBlob(b=>b?res(URL.createObjectURL(b)):rej(),'image/jpeg',.85)}catch(e){rej(e)}};im.onerror=rej;im.src=src})}
-function schedThumb(){if(thBusy||!thq.length)return;thBusy=true;idle(async()=>{const p=byId(thq.shift());
-  try{if(p&&!THUMB.has(p.id))THUMB.set(p.id,await raster(p.ph[0],240,360))}catch(e){p&&THUMB.set(p.id,p.ph[0])}thBusy=false;schedThumb()})}
-function thumb(p){const u=THUMB.get(p.id);if(u)return u;if(!thq.includes(p.id)){thq.push(p.id);schedThumb()}return p.ph[0]}
+  /* ---------- Утилиты ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  const hm = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  function rel(t) { const d = Date.now() - t; if (d < M) return 'только что'; if (d < H) return Math.floor(d / M) + ' мин назад'; if (d < DAY) return Math.floor(d / H) + ' ч назад'; if (d < 2 * DAY) return 'вчера'; return new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); }
+  function shortT(t) { const d = new Date(t), n = new Date(); if (d.toDateString() === n.toDateString()) return hm(t); if (Date.now() - t < 2 * DAY) return 'вчера'; return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }); }
+  function dayLbl(t) { const d = new Date(t), n = new Date(); if (d.toDateString() === n.toDateString()) return 'Сегодня'; const y = new Date(Date.now() - DAY); if (d.toDateString() === y.toDateString()) return 'Вчера'; return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }); }
+  const fem = (p) => p.g === 'f';
+  let tt;
+  function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2600); }
+  const chev = () => ic('chevron-right', 'chev');
 
-/* =========================================================
-   ТОСТ, УВЕДОМЛЕНИЯ, НАЖАТИЯ
-   ========================================================= */
-let toastT;
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2400)}
-let ac=null;
-function unlockAudio(){if(ac||!S.nSound)return;try{const C=window.AudioContext||window.webkitAudioContext;if(C)ac=new C()}catch(e){}}
-function chime(){if(!ac)return;try{if(ac.state==='suspended')ac.resume();const t=ac.currentTime;
-  [880,1320].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f;
-    g.gain.setValueAtTime(0,t+i*.09);g.gain.linearRampToValueAtTime(.12,t+i*.09+.02);g.gain.exponentialRampToValueAtTime(.001,t+i*.09+.3);
-    o.connect(g).connect(ac.destination);o.start(t+i*.09);o.stop(t+i*.09+.35)})}catch(e){}}
-let notifT;
-function notify(p,title,text,act){if(!S.nOn)return;const n=$('#notif');
-  n.innerHTML=`<img src="${thumb(p)}" alt=""><span class="grow"><b>${esc(title)}</b><span>${esc(text)}</span></span>`;
-  n.onclick=()=>{n.classList.remove('on');act&&act()};
-  n.classList.add('on');clearTimeout(notifT);notifT=setTimeout(()=>n.classList.remove('on'),3800);
-  if(S.nSound)chime();if(S.nVibe)hapticNote('notify')}
+  /* ---------- Навигация ---------- */
+  const TABS = [
+    { k: 'likes', icon: 'heart-plus', label: 'Симпатии', badge: 'nbLikes' },
+    { k: 'chats', icon: 'message-circle', label: 'Чаты', badge: 'nbChats' },
+    { k: 'feed', icon: 'flame', label: 'Лента' },
+    { k: 'profile', icon: 'user', label: 'Профиль' },
+    { k: 'settings', icon: 'settings', label: 'Настройки' },
+  ];
+  const nav = $('#nav');
+  const tabbar = new LG.TabBar(nav, { tabs: TABS, index: 2, onSelect: (k) => go(k), onReselect: (k) => go(k) });
+  let view = 'feed', overlay = null, cityFrom = 'settings', homeSt = 'unsupported';
+  const TABKEY = {};
+  const vEl = (v) => $('#v-' + v);
+  const feed = $('#feed');
+  function navPhoto() { nav.classList.toggle('photo', view === 'feed' && !overlay && !!curCard()); }
+  /* линза у краёв стекла — только на мощных устройствах (data-perf="high") */
+  const lensOn = () => root.dataset.perf === 'high' && !S.rt && !root.hasAttribute('data-nobd');
+  function lenses() {
+    const els = [nav.querySelector('.tbar-bg'), ...$$('.topbar .cbtn'), ...$$('.card[data-id] .act', feed)].filter(Boolean);
+    if (!lensOn()) { els.forEach((e) => e.classList.toggle('rf', false)); return; }
+    els.forEach((e) => LG.refract(e, S.glass));
+  }
+  function go(v) {
+    if (v === 'chat' || v === 'city') return showOverlay(v);
+    if (v === view && !overlay) {
+      const sc = v === 'feed' ? feed : $('#v-' + v + ' .scroller');
+      if (sc) sc.scrollTo({ top: 0, behavior: RM() ? 'auto' : 'smooth' });
+      return;
+    }
+    if (overlay) hideOverlay(v);
+    const prev = view;
+    view = v;
+    $$('.view:not(.ov)').forEach((x) => { x.classList.toggle('on', x.id === 'v-' + v); x.classList.remove('under'); });
+    tabbar.setIndex(v);
+    const key = v + ':' + DV + ':' + SV + ':' + homeSt + ':' + ((Date.now() / 6e4) | 0);
+    if (TABKEY[v] !== key && RENDER[v]) { TABKEY[v] = key; RENDER[v](); }
+    if (prev !== v && !RM()) LG.anim(vEl(v), [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    tabbar.setMini(false);
+    navPhoto();
+    document.body.classList.toggle('saving', v === 'profile' && $('#saveBar').classList.contains('on'));
+    tgBack();
+  }
+  /* экраны поверх вкладок (диалог, выбор города) въезжают справа, как push в iOS */
+  const PUSH = 'cubic-bezier(.32,.72,0,1)';
+  function showOverlay(v) {
+    if (overlay === v) return;
+    overlay = v;
+    const ov = vEl(v), un = vEl(view);
+    ov.classList.add('on');
+    document.body.classList.add('ov');
+    if (!RM()) {
+      LG.anim(ov, [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }], { duration: 460, easing: PUSH });
+      const a = LG.anim(un, [{ transform: 'translateX(0)', opacity: 1 }, { transform: 'translateX(-28%)', opacity: 0.6 }], { duration: 460, easing: PUSH, fill: 'forwards' });
+      a.onfinish = () => { if (overlay === v) un.classList.add('under'); a.cancel(); };
+    } else un.classList.add('under');
+    navPhoto();
+    tgBack();
+  }
+  function hideOverlay(to) {
+    const v = overlay;
+    if (!v) return;
+    overlay = null;
+    const ov = vEl(v), un = vEl(to || view);
+    document.body.classList.remove('ov');
+    $$('.view.under').forEach((x) => x.classList.remove('under'));
+    if (!RM()) {
+      LG.anim(ov, [{ transform: ov.style.transform || 'translateX(0)' }, { transform: 'translateX(100%)' }], { duration: 380, easing: PUSH }).onfinish = () => { if (overlay !== v) ov.classList.remove('on'); };
+      LG.anim(un, [{ transform: un.style.transform || 'translateX(-28%)', opacity: 0.6 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 380, easing: PUSH });
+    } else ov.classList.remove('on');
+    ov.style.transform = '';
+    un.style.transform = '';
+    un.style.opacity = '';
+    navPhoto();
+    tgBack();
+  }
 
-/* нажатие: лёгкий scale + haptic, без tap-highlight и без свечения за пальцем */
-let pressed=null,pX=0,pY=0;
-function unpress(){if(pressed){pressed.classList.remove('is-pressed');pressed=null}}
-document.addEventListener('pointerdown',e=>{unlockAudio();const el=e.target.closest('.tap');if(!el||el.disabled)return;
-  pressed=el;pX=e.clientX;pY=e.clientY;el.classList.add('is-pressed')},{passive:true});
-document.addEventListener('pointermove',e=>{if(pressed&&Math.hypot(e.clientX-pX,e.clientY-pY)>10)unpress()},{passive:true});
-['pointerup','pointercancel','dragstart'].forEach(t=>document.addEventListener(t,unpress,{passive:true}));
-document.addEventListener('scroll',unpress,{passive:true,capture:true});
-document.addEventListener('click',e=>{const el=e.target.closest('.tap');if(el&&!el.closest('.seg')&&!el.matches('button.chip'))haptic('light')},true);
-document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
+  /* бар сжимается при прокрутке вниз и возвращается при прокрутке вверх (колебания < 10 px не считаются) */
+  document.addEventListener('scroll', (e) => {
+    const el = e.target;
+    if (!el.classList || !(el.classList.contains('scroller') || el === feed)) return;
+    scrollBusy = performance.now();
+    if (el._tk) return;
+    el._tk = 1;
+    requestAnimationFrame(() => {
+      el._tk = 0;
+      const y = el.scrollTop, ly = el._ly || 0, dy = y - ly;
+      const v = el.closest('.view');
+      if (v && v.classList.contains('pg') && el.id !== 'cityList') v.classList.toggle('scrolled', y > 36);
+      if (Math.abs(dy) >= 10) { if (!overlay && !el.closest('.sheet')) tabbar.setMini(dy > 0 && y > 40); el._ly = y; }
+    });
+  }, { capture: true, passive: true });
 
-/* =========================================================
-   ШТОРКА, ПОПОВЕР, ПОДТВЕРЖДЕНИЕ
-   ========================================================= */
-const sheet=$('#sheet'),scrim=$('#scrim');let sheetClose=null,lastFocus=null;
-function openSheet(title,body,foot='',onClose){closePop();
-  sheet.innerHTML=`<div class="grab"></div><div class="sh-h"><button class="ibtn glass flat tap" data-x aria-label="Закрыть">${ic('x')}</button><b>${title}</b></div>
-    <div class="sh-b">${body}</div>${foot?`<div class="sh-f">${foot}</div>`:''}`;
-  sheetClose=onClose||null;sheet.style.transform='';scrim.style.opacity='';
-  sheet.classList.add('on');scrim.classList.add('on');document.body.classList.add('sheet-on');
-  sheet.querySelector('[data-x]').onclick=closeSheet;lastFocus=document.activeElement;tgBack();segFix(false);
-  setTimeout(()=>{try{sheet.querySelector('[data-x]').focus({preventScroll:true})}catch(e){}},80)}
-function closeSheet(){if(!sheet.classList.contains('on'))return;sheet.classList.remove('on','drag');scrim.classList.remove('on');document.body.classList.remove('sheet-on');
-  sheet.style.transform='';scrim.style.opacity='';const f=sheetClose;sheetClose=null;f&&f();tgBack();try{lastFocus&&lastFocus.focus({preventScroll:true})}catch(e){}}
-scrim.addEventListener('click',closeSheet);
-sheet.addEventListener('click',e=>{if(e.target.closest('[data-c]'))closeSheet()});
-(function sheetDrag(){let sd=null;
-  sheet.addEventListener('pointerdown',e=>{if(!e.target.closest('.grab,.sh-h')||e.target.closest('button'))return;sd={y:e.clientY,t:performance.now(),v:0,dy:0};sheet.classList.add('drag');try{sheet.setPointerCapture(e.pointerId)}catch(err){}});
-  sheet.addEventListener('pointermove',e=>{if(!sd)return;let dy=e.clientY-sd.y;const n=performance.now();sd.v=(dy-sd.dy)/Math.max(1,n-sd.t);sd.t=n;sd.dy=dy;
-    if(dy<0)dy=-Math.sqrt(-dy)*2;sheet.style.transform=`translateY(${dy}px)`;scrim.style.opacity=Math.max(0,1-dy/400)});
-  const up=()=>{if(!sd)return;const {dy,v}=sd;sd=null;sheet.classList.remove('drag');if(dy>110||v>.6)closeSheet();else{sheet.style.transform='';scrim.style.opacity=''}};
-  sheet.addEventListener('pointerup',up);sheet.addEventListener('pointercancel',up)})();
-function confirmSheet(title,text,okLabel,onOk){
-  openSheet(esc(title),`<p class="muted" style="margin:4px 4px 6px;line-height:1.4">${text}</p>`,
-    `<button class="btn glass flat tap" data-c>Отмена</button><button class="btn glass flat tap red" data-ok>${esc(okLabel)}</button>`);
-  sheet.querySelector('[data-ok]').onclick=()=>{closeSheet();hapticNote('warning');onOk()}}
+  /* поля ввода: класс kb, бар прячется, поле прокручивается в видимую часть */
+  const isText = (el) => el && el.matches && el.matches('input:not([type=checkbox]):not([type=range]):not([type=file]),textarea');
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!isText(el)) return;
+    document.body.classList.add('kb');
+    const sc = el.closest('.scroller,.sh-b');
+    if (sc) setTimeout(() => {
+      if (document.activeElement !== el) return;
+      const r = el.getBoundingClientRect(), b = sc.getBoundingClientRect();
+      if (r.bottom > b.bottom - 100 || r.top < b.top + 80) sc.scrollBy({ top: r.top - b.top - b.height / 3, behavior: RM() ? 'auto' : 'smooth' });
+    }, 320);
+  });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!isText(document.activeElement)) { document.body.classList.remove('kb'); kbFit(); } }, 60));
 
-const pop=$('#pop'),popc=$('#popc');let popRes=null;
-function openPop(anchor,items){closePop();
-  pop.innerHTML=items.map(it=>it==='-'?'<hr>':`<button class="opt tap${it.red?' red':''}" role="menuitem" data-o="${it.k}">${ic(it.icon)}<span>${it.label}</span></button>`).join('');
-  const ar=$('#app').getBoundingClientRect(),r=anchor.getBoundingClientRect();
-  pop.style.top=(r.bottom-ar.top+8)+'px';pop.style.right=Math.max(12,ar.right-r.right)+'px';
-  pop.style.transformOrigin=`calc(100% - ${Math.round(r.width/2)}px) -${Math.round(r.height/2)}px`;
-  popc.classList.add('on');void pop.offsetWidth;pop.classList.add('on');hapticSel();tgBack();
-  return new Promise(res=>{popRes=res})}
-function closePop(v=null){if(!pop.classList.contains('on'))return false;pop.classList.remove('on');popc.classList.remove('on');const r=popRes;popRes=null;r&&r(v);tgBack();return true}
-pop.addEventListener('click',e=>{const b=e.target.closest('[data-o]');if(b)closePop(b.dataset.o)});
-popc.addEventListener('pointerdown',e=>{e.preventDefault();closePop()});
+  function badges() {
+    const nl = D.likedMe.filter(([id]) => !D.matches[id] && !D.liked.includes(id) && !D.blocked.includes(id) && !D.hidden.includes(id)).length;
+    const nc = Object.entries(D.chats).filter(([id]) => !D.blocked.includes(+id) && D.matches[id]).reduce((s, [, c]) => s + (c.unread || 0), 0);
+    const a = $('#nbLikes'), b = $('#nbChats');
+    a.hidden = !nl; a.textContent = nl;
+    b.hidden = !nc; b.textContent = nc;
+    nav.querySelector('[data-k=likes]').setAttribute('aria-label', 'Симпатии' + (nl ? ', новых: ' + nl : ''));
+    nav.querySelector('[data-k=chats]').setAttribute('aria-label', 'Чаты' + (nc ? ', непрочитанных: ' + nc : ''));
+  }
 
-/* =========================================================
-   СЕГМЕНТЫ: стеклянная «капля» под выбранным
-   ========================================================= */
-function segFix(anim=true){$$('.seg').forEach(g=>{let th=g.querySelector(':scope>.thumb');const on=g.querySelector(':scope>button.on');
-  if(!th){th=document.createElement('span');th.className='thumb glass flat';g.prepend(th)}
-  if(!on||!g.offsetWidth){th.style.opacity=0;return}
-  if(!anim)th.style.transition='none';
-  th.style.opacity=1;th.style.width=on.offsetWidth+'px';th.style.transform=`translateX(${on.offsetLeft}px)`;
-  if(!anim){void th.offsetWidth;th.style.transition=''}})}
-function bindSeg(g,cb){g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.classList.contains('on'))return;
-  $$(':scope>button',g).forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-checked',on)});hapticSel();segFix(true);cb(b.dataset.k)})}
-const segHTML=(opts,val)=>opts.map(([k,l,a])=>`<button class="tap${val===k?' on':''}" role="radio" aria-checked="${val===k}" data-k="${k}"${a?` aria-label="${a}" title="${a}"`:''}>${l}</button>`).join('');
+  /* ---------- Лента ---------- */
+  const fActive = () => JSON.stringify(F) !== JSON.stringify(DEF_F);
+  function pass(p, f = F) {
+    return !D.liked.includes(p.id) && !D.passed.includes(p.id) && !D.blocked.includes(p.id) && !D.hidden.includes(p.id) && !D.matches[p.id] &&
+      p.age >= f.amin && (f.amax >= 60 || p.age <= f.amax) && (f.dist >= 200 || (near(p) && p.km <= f.dist)) && (f.gender === 'all' || p.g === f.gender) &&
+      (f.city === 'any' || near(p)) && (!f.online || p.on) && (!f.tags.length || p.tags.some((t) => f.tags.includes(t)));
+  }
+  function cardHTML(p, i) {
+    const mine = new Set(ME.tags);
+    return `<section class="card" data-id="${p.id}" aria-label="${esc(p.name)}, ${p.age}">
+<div class="ph" data-i="0">${p.ph.map((s, k) => `<img src="${photo(s)}" data-src="${s}" alt="${k ? '' : esc(p.name) + ', фото'}" class="${k ? '' : 'on'}" ${i > 1 ? 'loading="lazy"' : ''} decoding="async" draggable="false">`).join('')}<div class="shade"></div></div>
+<div class="bars" aria-hidden="true">${p.ph.map((_, k) => `<i class="${k ? '' : 'on'}"></i>`).join('')}</div>
+<div class="stamp yes" aria-hidden="true">${ic('heart')}</div><div class="stamp no" aria-hidden="true">${ic('x')}</div>
+<div class="info"><h2><span class="nm ell">${esc(p.name)}</span><span class="ag">, ${p.age}</span>${p.on ? '<span class="dot" role="img" aria-label="В сети" title="В сети"></span>' : ''}</h2>
+<p class="meta">${ic('map-pin')}<span class="ell">${esc(cityName(p.city))}${near(p) ? ` · ${p.km} км` : ''} · ${esc(p.job)}</span></p>
+<p class="bio">${esc(p.bio)}</p>
+<div class="tags">${p.tags.slice(0, 3).map((t) => `<span class="chip photo${mine.has(t) ? ' common' : ''}">${mine.has(t) ? ic('sparkles') : ''}${esc(t)}</span>`).join('')}</div></div>
+<div class="acts">
+<button class="act like cbtn glass photo lgp" type="button" data-a="like" data-grow="1.16" aria-label="Нравится" title="Нравится">${ic('heart')}</button>
+<button class="act cbtn glass photo lgp" type="button" data-a="pass" data-grow="1.16" aria-label="Не нравится" title="Не нравится">${ic('x')}</button>
+<button class="act sm cbtn glass photo lgp" type="button" data-a="report" aria-label="Пожаловаться" title="Пожаловаться">${ic('flag')}</button>
+</div></section>`;
+  }
+  function renderFeed(keep) {
+    const list = P.filter((p) => pass(p));
+    const st = feed.scrollTop;
+    feed.innerHTML = list.map(cardHTML).join('') + `<section class="card empty"><div>
+<div class="ico-big glass">${ic('flame')}</div>
+<h2>${list.length ? 'На сегодня всё' : 'Никого не нашлось'}</h2><p>${fActive() ? 'Попробуйте расширить фильтры — рядом есть ещё люди.' : 'Вы посмотрели все анкеты. Загляните позже.'}</p>
+${fActive() ? `<button class="btn pri lgp" type="button" data-a="reset">Сбросить фильтры</button>` : D.passed.length ? `<button class="btn sec lgp" type="button" data-a="again">Показать пропущенных</button>` : ''}</div></section>`;
+    feed.scrollTop = keep ? st : 0;
+    $('#fdot').hidden = !fActive();
+    $('#rewind').classList.toggle('dim', !D.history.length);
+    navPhoto();
+    requestAnimationFrame(() => { rasterNear(); lenses(); });
+  }
+  function curCard() {
+    const cs = $$('.card[data-id]', feed);
+    if (!cs.length) return null;
+    const i = Math.round(feed.scrollTop / Math.max(1, feed.clientHeight));
+    return cs[i] || null;
+  }
+  /* растровые копии фото для текущей и соседних анкет — пока лента стоит */
+  function rasterNear() {
+    const cs = $$('.card[data-id]', feed);
+    const c = curCard();
+    const i = c ? cs.indexOf(c) : 0;
+    cs.slice(Math.max(0, i - 1), i + 3).forEach((card) => $$('.ph img', card).forEach((im) => {
+      const s = im.dataset.src;
+      rasterize(s, PW, PH, (u) => { if (im.isConnected && im.dataset.src === s && im.getAttribute('src') !== u) im.src = u; });
+    }));
+  }
+  feed.addEventListener('scroll', debounce(() => { rasterNear(); navPhoto(); }, 160), { passive: true });
+  function showPhoto(card, i) {
+    const ph = $('.ph', card), imgs = $$('img', ph), n = imgs.length;
+    i = Math.max(0, Math.min(n - 1, i));
+    if (+ph.dataset.i === i) {
+      if (!RM()) LG.anim(ph, [{ transform: 'translateX(0)' }, { transform: `translateX(${i ? -8 : 8}px)` }, { transform: 'translateX(0)' }], { duration: 240, easing: 'ease-out' });
+      return;
+    }
+    ph.dataset.i = i;
+    imgs.forEach((im, k) => im.classList.toggle('on', k === i));
+    $$('.bars i', card).forEach((b, k) => b.classList.toggle('on', k === i));
+    hapticSel();
+  }
+  /* жесты: тап по краям листает фото, двойной тап — лайк, свайп вправо/влево — лайк/пропуск */
+  let g = null, lastTap = 0, tapT = null;
+  feed.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || g) return;
+    const card = e.target.closest('.card[data-id]');
+    if (!card || e.target.closest('button,.acts')) return;
+    g = { card, id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), lock: 0, dx: 0, vx: 0, lt: performance.now() };
+  }, { passive: true });
+  feed.addEventListener('pointermove', (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.lock) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        g.lock = 'x';
+        try { g.card.setPointerCapture(e.pointerId); } catch (_) {}
+        feed.classList.add('hold');
+        LG.willChange(g.card, true);
+        clearTimeout(tapT);
+      } else if (Math.abs(dy) > 10) g.lock = 'y';
+      else return;
+    }
+    if (g.lock !== 'x') return;
+    const t = performance.now();
+    g.vx = (dx - g.dx) / Math.max(1, t - g.lt);
+    g.lt = t;
+    g.dx = dx;
+    const w = g.card.offsetWidth;
+    g.card.style.transform = `translateX(${dx.toFixed(1)}px) rotate(${(dx / 26).toFixed(2)}deg)`;
+    $('.stamp.yes', g.card).style.opacity = Math.max(0, Math.min(1, dx / (w * 0.25))).toFixed(2);
+    $('.stamp.no', g.card).style.opacity = Math.max(0, Math.min(1, -dx / (w * 0.25))).toFixed(2);
+  }, { passive: true });
+  function swipeEnd(e, cancel) {
+    if (!g || e.pointerId !== g.id) return;
+    const s = g;
+    g = null;
+    feed.classList.remove('hold');
+    const card = s.card;
+    if (s.lock === 'x') {
+      const w = card.offsetWidth;
+      const p = byId(card.dataset.id);
+      const ok = !cancel && (Math.abs(s.dx) > w * 0.28 || (Math.abs(s.vx) > 0.6 && Math.abs(s.dx) > 30));
+      if (ok && p) {
+        if (s.dx > 0) like(p, card, { fromX: s.dx }); else dislike(p, card, s.dx);
+      } else {
+        LG.anim(card, [{ transform: card.style.transform || 'none' }, { transform: 'none' }], { duration: 440, easing: 'cubic-bezier(.3,1.35,.5,1)' }).onfinish = () => LG.willChange(card, false);
+        card.style.transform = '';
+        $$('.stamp', card).forEach((x) => { x.style.opacity = 0; });
+      }
+      return;
+    }
+    if (cancel || s.lock || performance.now() - s.t > 450) return;
+    const t = performance.now(), r = card.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top;
+    if (t - lastTap < 280) { clearTimeout(tapT); lastTap = 0; burst(card, cx, cy); like(byId(card.dataset.id), card, { dbl: true }); return; }
+    lastTap = t;
+    clearTimeout(tapT);
+    tapT = setTimeout(() => showPhoto(card, +$('.ph', card).dataset.i + (cx < r.width / 2 ? -1 : 1)), 230);
+  }
+  feed.addEventListener('pointerup', (e) => swipeEnd(e, false));
+  feed.addEventListener('pointercancel', (e) => swipeEnd(e, true));
+  feed.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-a]');
+    if (!b) return;
+    const a = b.dataset.a;
+    if (a === 'reset') { F = { ...DEF_F }; store.set('filters', F); renderFeed(); haptic(); return; }
+    if (a === 'again') { D.passed = []; D.history = []; save(); renderFeed(); haptic(); return; }
+    const c = b.closest('.card[data-id]'), p = byId(c.dataset.id);
+    if (a === 'like') { const r = c.getBoundingClientRect(); burst(c, r.width / 2, r.height * 0.42); like(p, c, {}); }
+    if (a === 'pass') dislike(p, c, 0);
+    if (a === 'report') reportSheet(p, c);
+  });
+  function burst(host, x, y) {
+    if (RM()) return;
+    const d = LG.el('div', 'burst', ic('heart'));
+    d.style.left = x + 'px';
+    d.style.top = y + 'px';
+    host.appendChild(d);
+    setTimeout(() => d.remove(), 900);
+  }
+  function flyOut(c, dir, fromX) {
+    const w = c.offsetWidth || 360;
+    const done = () => {
+      c.remove();
+      $('#rewind').classList.toggle('dim', !D.history.length);
+      if (!$('.card[data-id]', feed)) renderFeed(true);
+      navPhoto();
+      rasterNear();
+    };
+    if (RM() || !c.isConnected) { done(); return; }
+    LG.willChange(c, true);
+    LG.anim(c, [{ transform: `translateX(${fromX}px) rotate(${fromX / 26}deg)`, opacity: 1 }, { transform: `translateX(${dir * w * 1.3}px) rotate(${dir * 18}deg)`, opacity: 0 }],
+      { duration: 340, easing: 'cubic-bezier(.4,.1,.6,1)', fill: 'forwards' }).onfinish = done;
+  }
+  function like(p, c, o) {
+    if (!p || D.liked.includes(p.id) || c._busy) return;
+    c._busy = 1;
+    haptic('medium');
+    D.liked.push(p.id);
+    D.likedAt[p.id] = Date.now();
+    const btn = $('.act.like', c);
+    if (btn) btn.classList.add('done');
+    const mutual = D.likedMe.some(([id]) => id === p.id);
+    if (mutual) { D.matches[p.id] = Date.now(); D.chats[p.id] = D.chats[p.id] || { unread: 0, msgs: [] }; }
+    save();
+    badges();
+    const fx = o.fromX || 0;
+    if (fx) { $('.stamp.yes', c).style.opacity = 1; flyOut(c, 1, fx); if (mutual) setTimeout(() => showMatch(p), 360); return; }
+    setTimeout(() => { flyOut(c, 1, 0); if (mutual) setTimeout(() => showMatch(p), 300); }, o.dbl ? 560 : 300);
+  }
+  function dislike(p, c, fromX) {
+    if (!p || c._busy) return;
+    c._busy = 1;
+    haptic();
+    D.passed.push(p.id);
+    D.history.push(p.id);
+    if (D.history.length > 20) D.history.shift();
+    save();
+    flyOut(c, -1, fromX || 0);
+  }
+  $('#rewind').onclick = () => {
+    if (!D.premium) { premiumSheet('rewind'); return; }
+    const id = D.history.pop();
+    if (!id) { toast('Нечего возвращать'); return; }
+    D.passed = D.passed.filter((x) => x !== id);
+    save();
+    renderFeed();
+    haptic();
+    const c = $(`.card[data-id="${id}"]`, feed);
+    if (c) {
+      feed.insertBefore(c, feed.firstChild);
+      feed.scrollTop = 0;
+      if (!RM()) LG.anim(c, [{ transform: 'translateX(-110%) rotate(-12deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 480, easing: 'cubic-bezier(.3,1.2,.5,1)' });
+    }
+  };
+  $('#openFilters').onclick = () => filtersSheet();
 
-/* =========================================================
-   НАВБАР liquid glass: только иконки, капсула, линза с увеличением
-   ========================================================= */
-const NAV=[['likes','Симпатии','heart'],['chats','Чаты','message-circle'],['feed','Лента','flame'],['profile','Профиль','user'],['settings','Настройки','settings']];
-const TABS=NAV.map(n=>n[0]);
-const nav=$('#nav');
-nav.innerHTML=`<span class="ind" id="ind"></span>
-  <div class="nrow" role="tablist">${NAV.map(([k,l,i])=>`<button class="nb-t" role="tab" data-v="${k}" aria-label="${l}" title="${l}">${ic(i)}<span class="tl">${l}</span><span class="nb" hidden></span></button>`).join('')}</div>
-  <span class="lens" id="lens" aria-hidden="true"><span class="lens-in" id="lensIn"><span class="lens-row" id="lensRow">${NAV.map(([k,l,i])=>`<span class="nb-t" data-v="${k}">${ic(i)}<span class="tl">${l}</span><span class="nb" hidden></span></span>`).join('')}</span></span></span>`;
-const ind=$('#ind'),lens=$('#lens'),lensIn=$('#lensIn'),lensRow=$('#lensRow');
-const G={w:0,h:0,slot:0,lw:0,key:''};
-const LZ={x:0,v:0,tx:0,a:0,va:0,ta:0,drag:false,rel:false,raf:0,last:0};
-const center=i=>3+G.slot*(i+.5);
-const slotAt=x=>clamp(Math.floor((x-3)/G.slot),0,4);
-function navGeom(force){const w=nav.offsetWidth,h=nav.offsetHeight;if(!w)return;const key=w+'x'+h+':'+S.solid+':'+S.glass;
-  if(!force&&key===G.key)return;G.key=key;G.w=w;G.h=h;G.slot=(w-6)/5;G.lw=Math.round(G.slot*1.5);
-  lens.style.setProperty('--lw',G.lw+'px');lensRow.style.width=(w-6)+'px';lensFx()}
-/* преломление у края линзы + радужная дисперсия (SVG-фильтр, сдвиг каналов R/G/B на разную величину) */
-const MAPC=new Map();
-function lensMap(w,h,r,bz){const key=w+'x'+h+':'+r+':'+bz;if(MAPC.has(key))return MAPC.get(key);
-  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),id=x.createImageData(w,h),d=id.data;
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const px=i+.5-w/2,py=j+.5-h/2,qx=Math.abs(px)-(w/2-r),qy=Math.abs(py)-(h/2-r);
-    const ox=Math.max(qx,0),oy=Math.max(qy,0),dist=-(Math.hypot(ox,oy)+Math.min(Math.max(qx,qy),0)-r);let dx=0,dy=0;
-    if(dist>=0&&dist<bz){let nx,ny;if(qx>0&&qy>0){const L=Math.hypot(ox,oy)||1;nx=ox/L*Math.sign(px);ny=oy/L*Math.sign(py)}else if(qx>qy){nx=Math.sign(px);ny=0}else{nx=0;ny=Math.sign(py)}
-      const t=1-dist/bz,m=t*t*(3-2*t);dx=nx*m;dy=ny*m}
-    const k=(j*w+i)*4;d[k]=128+dx*127;d[k+1]=128+dy*127;d[k+2]=128;d[k+3]=255}
-  x.putImageData(id,0,0);const u=c.toDataURL();MAPC.set(key,u);return u}
-function lensFx(){if(PERF==='low'||S.solid||!G.lw){lensIn.style.filter='';return}
-  const w=G.lw,h=G.h+10,bz=Math.round(h*.24),s=-Math.round(bz*.75),map=lensMap(w,h,Math.round(h/2),bz);
-  let f=document.getElementById('navLensFx');
-  if(!f){f=document.createElementNS('http://www.w3.org/2000/svg','filter');f.id='navLensFx';$('#fxdefs').appendChild(f)}
-  ['x','y'].forEach(a=>f.setAttribute(a,0));f.setAttribute('width',w);f.setAttribute('height',h);
-  f.setAttribute('filterUnits','userSpaceOnUse');f.setAttribute('primitiveUnits','userSpaceOnUse');f.setAttribute('color-interpolation-filters','sRGB');
-  const dm=(sc,res)=>`<feDisplacementMap in="SourceGraphic" in2="m" scale="${sc}" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
-  f.innerHTML=`<feImage href="${map}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>`+
-    dm(s,'dr')+dm(Math.round(s*1.3),'dg')+dm(Math.round(s*1.6),'db')+
-    `<feColorMatrix in="dr" type="matrix" values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0" result="r"/>`+
-    `<feColorMatrix in="dg" type="matrix" values="0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0" result="g"/>`+
-    `<feColorMatrix in="db" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0" result="b"/>`+
-    `<feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>`;
-  lensIn.style.filter='url(#navLensFx)'}
-function lzRender(){const a=Math.max(0,LZ.a),st=Math.min(.22,Math.abs(LZ.v)/3200);
-  const bx=G.slot/G.lw,by=(G.h-6)/(G.h+10);
-  const sx=(bx+(1-bx)*a)*(1+st),sy=(by+(1-by)*a)*(1-st*.5);
-  const lx=LZ.x-G.lw/2;
-  lens.style.transform=`translate3d(${lx.toFixed(2)}px,0,0) scale(${sx.toFixed(4)},${sy.toFixed(4)})`;
-  lens.style.opacity=clamp(a*1.8,0,1).toFixed(3);
-  lensRow.style.transformOrigin=`${(LZ.x-3).toFixed(2)}px 50%`;
-  lensRow.style.transform=`translate3d(${(3-lx).toFixed(2)}px,0,0) scale(1.1)`;
-  ind.style.opacity=(1-clamp(a*2.2,0,1)).toFixed(3);
-  const ci=slotAt(LZ.x);$$('.nb-t',lensRow).forEach((b,i)=>b.classList.toggle('cur',i===ci))}
-function lzTick(t){const dt=clamp((t-(LZ.last||t))/1000,.001,.034)||.016;LZ.last=t;
-  if(LZ.drag){const nx=LZ.x+(LZ.tx-LZ.x)*(1-Math.exp(-dt*26));LZ.v=(nx-LZ.x)/dt;LZ.x=nx}
-  else{const k=420,c=2*Math.sqrt(k)*.74;LZ.v+=(-k*(LZ.x-LZ.tx)-c*LZ.v)*dt;LZ.x+=LZ.v*dt}
-  {const k=LZ.ta?300:340,c=2*Math.sqrt(k)*(LZ.ta?.55:.95);LZ.va+=(-k*(LZ.a-LZ.ta)-c*LZ.va)*dt;LZ.a+=LZ.va*dt}
-  if(LZ.rel&&Math.abs(LZ.x-LZ.tx)<5&&Math.abs(LZ.v)<160){LZ.rel=false;setTimeout(()=>{if(!LZ.drag){LZ.ta=0;lzRun()}},70)}
-  lzRender();
-  const done=!LZ.drag&&!LZ.rel&&Math.abs(LZ.x-LZ.tx)<.3&&Math.abs(LZ.v)<4&&Math.abs(LZ.a-LZ.ta)<.003&&Math.abs(LZ.va)<.02;
-  if(done){LZ.x=LZ.tx;LZ.a=LZ.ta;LZ.v=LZ.va=0;lzRender();LZ.raf=0;LZ.last=0;if(!LZ.ta){lens.classList.remove('on');ind.classList.remove('now')}return}
-  LZ.raf=requestAnimationFrame(lzTick)}
-function lzRun(){if(!LZ.raf){LZ.last=0;LZ.raf=requestAnimationFrame(lzTick)}}
-let ND=null;
-function navX(e){const r=nav.getBoundingClientRect();return (e.clientX-r.left)*(G.w/r.width)}
-const clampX=x=>{const a=center(0),b=center(4);return x<a?a-Math.sqrt(a-x)*2:x>b?b+Math.sqrt(x-b)*2:x};
-nav.addEventListener('pointerdown',e=>{if(e.button>0||document.body.classList.contains('ov'))return;navGeom();const x=navX(e);
-  ND={id:e.pointerId,x0:e.clientX,moved:false,startI:slotAt(x),lastI:slotAt(x)};
-  try{nav.setPointerCapture(e.pointerId)}catch(err){}
-  if(K>.02)setK(0,true);
-  haptic('light');
-  if(RM())return;
-  if(LZ.a<.05){LZ.x=center(TABS.indexOf(tab));LZ.v=0}
-  LZ.drag=true;LZ.rel=false;LZ.tx=clampX(x);LZ.ta=1;lens.classList.add('on');ind.classList.add('now');lzRun()});
-nav.addEventListener('pointermove',e=>{if(!ND||e.pointerId!==ND.id)return;const x=navX(e);
-  if(Math.abs(e.clientX-ND.x0)>6)ND.moved=true;
-  if(!RM())LZ.tx=clampX(x);
-  const i=slotAt(x);if(i!==ND.lastI){ND.lastI=i;hapticSel()}});
-function navUp(e,cancel){if(!ND||(e&&e.pointerId!==ND.id))return;const i=cancel?TABS.indexOf(tab):(ND.moved?slotAt(navX(e)):ND.startI);ND=null;
-  if(!RM()){LZ.drag=false;LZ.tx=center(i);LZ.rel=true;lzRun()}
-  go(TABS[i])}
-nav.addEventListener('pointerup',e=>navUp(e));
-nav.addEventListener('pointercancel',e=>navUp(e,true));
-nav.addEventListener('click',e=>{if(e.detail!==0)return;const b=e.target.closest('[data-v]');if(b)go(b.dataset.v)}); // клавиатура
-addEventListener('resize',()=>{navGeom();segFix(false)});
+  /* ---------- «Это пара!» ---------- */
+  const match = $('#match');
+  function showMatch(p) {
+    const mine = ME.photos[0] || art(99, 'm', 220, 0);
+    haptic('heavy');
+    if (S.nMatch) { unlockAudio(); if (S.nSound) chime(); if (S.nVibe) hapticNote('success'); }
+    match.innerHTML = `<div class="m-in"><div class="pair"><img src="${mine}" alt="Ваше фото"><img src="${thumb(p)}" alt="${esc(p.name)}"><span class="hh">${ic('heart')}</span></div>
+<h2>Это пара!</h2><p>Вы и ${esc(p.name)} понравились друг другу</p>
+<button class="btn pri lgp" type="button" id="mGo">${ic('message-circle')}Написать ${fem(p) ? 'ей' : 'ему'}</button><button class="btn glass photo lgp" type="button" id="mNo">Смотреть дальше</button></div>`;
+    match.classList.add('on');
+    tgBack();
+    $('#mGo').onclick = () => { closeMatch(); openChat(p.id); };
+    $('#mNo').onclick = () => closeMatch();
+    setTimeout(() => { const b = $('#mGo'); b && b.focus({ preventScroll: true }); }, 80);
+  }
+  function closeMatch() { match.classList.remove('on'); tgBack(); }
 
-/* навбар сжимается при скролле вниз и плавно возвращается при скролле вверх */
-let K=0,settleT;
-function setK(k,settle){K=clamp(k,0,1);nav.classList.toggle('settle',!!settle);nav.style.setProperty('--k',K.toFixed(3))}
-function watchScroll(sc){let last=sc.scrollTop,raf=0;
-  sc.addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const st=sc.scrollTop,dy=st-last;last=st;
-    const v=sc.closest('.view');v&&v.classList.toggle('scrolled',st>36);
-    if(st<=4)setK(0,true);else setK(K+dy/(sc.id==='feed'?160:70),false);
-    clearTimeout(settleT);settleT=setTimeout(()=>setK(K>.45?1:0,true),140)})},{passive:true})}
-$$('.view:not(.overlay) .scroller').forEach(watchScroll);
+  /* ---------- Шторка снизу: пружина, свайп вниз закрывает ---------- */
+  const sheet = $('#sheet'), scrim = $('#scrim');
+  const SH = {
+    y: new LG.Spring(0, 0.42, 0.9, 0.4), h: 0, open: false, drag: null, onClose: null, lastFocus: null,
+    tick(dt) {
+      this.y.step(dt);
+      const y = this.y.x;
+      sheet.style.transform = `translate3d(0,${Math.max(-30, y).toFixed(1)}px,0)`;
+      scrim.style.opacity = Math.max(0, Math.min(1, 1 - y / Math.max(1, this.h))).toFixed(3);
+      const busy = !this.y.done || !!this.drag;
+      if (!busy) {
+        LG.willChange(sheet, false);
+        if (!this.open) { sheet.classList.remove('on'); scrim.classList.remove('on'); sheet.innerHTML = ''; sheet.style.transform = ''; scrim.style.opacity = ''; }
+      }
+      return busy;
+    },
+  };
+  function openSheet(title, body, foot = '', o = {}) {
+    closePop(true);
+    const again = SH.open;
+    sheet.className = 'sheet glass strong' + (o.cls ? ' ' + o.cls : '');
+    sheet.innerHTML = `<div class="grab" aria-hidden="true"></div><div class="sh-h"><button class="cbtn glass lgp" type="button" data-close aria-label="Закрыть" title="Закрыть">${ic('x')}</button><b id="sheetTitle" class="ell">${title}</b><span class="cbtn-sp"></span></div><div class="sh-b">${body}</div>${foot ? `<div class="foot">${foot}</div>` : ''}`;
+    SH.onClose = o.onClose || null;
+    SH.open = true;
+    sheet.classList.add('on');
+    scrim.classList.add('on');
+    document.body.classList.add('sheet-on');
+    SH.h = sheet.offsetHeight || 600;
+    if (!again) { SH.y.snap(SH.h + 30); }
+    SH.y.set(0.44, 0.9);
+    SH.y.target = 0;
+    if (RM()) SH.y.snap(0);
+    LG.willChange(sheet, true);
+    LG.animate(SH);
+    $('[data-close]', sheet).onclick = () => closeSheet();
+    tgBack();
+    if (!again) SH.lastFocus = document.activeElement;
+    setTimeout(() => { const x = $('[data-close]', sheet); x && x.focus({ preventScroll: true }); }, 60);
+  }
+  function closeSheet() {
+    if (!SH.open) return false;
+    SH.open = false;
+    SH.h = sheet.offsetHeight || SH.h;
+    SH.y.set(0.34, 1);
+    SH.y.target = SH.h + 40;
+    if (RM()) SH.y.snap(SH.h + 40);
+    LG.willChange(sheet, true);
+    LG.animate(SH);
+    document.body.classList.remove('sheet-on');
+    const f = SH.onClose;
+    SH.onClose = null;
+    f && f();
+    tgBack();
+    try { SH.lastFocus && SH.lastFocus.isConnected && SH.lastFocus.focus({ preventScroll: true }); } catch (e) {}
+    return true;
+  }
+  sheet.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.sh-h,.grab') || e.target.closest('button') || !SH.open) return;
+    SH.drag = { id: e.pointerId, y0: e.clientY, t: performance.now(), v: 0, dy: 0 };
+    try { sheet.setPointerCapture(e.pointerId); } catch (_) {}
+    LG.animate(SH);
+  });
+  sheet.addEventListener('pointermove', (e) => {
+    const d = SH.drag;
+    if (!d || d.id !== e.pointerId) return;
+    let dy = e.clientY - d.y0;
+    const t = performance.now();
+    d.v = (dy - d.dy) / Math.max(1, t - d.t);
+    d.t = t;
+    d.dy = dy;
+    if (dy < 0) dy = -LG.rubber(-dy, 40);
+    SH.y.snap(dy);
+  });
+  const sheetUp = (e) => {
+    const d = SH.drag;
+    if (!d || d.id !== e.pointerId) return;
+    SH.drag = null;
+    if (d.dy > 110 || (d.v > 0.55 && d.dy > 20)) { haptic(); closeSheet(); }
+    else { SH.y.set(0.4, 0.82); SH.y.target = 0; LG.animate(SH); }
+  };
+  sheet.addEventListener('pointerup', sheetUp);
+  sheet.addEventListener('pointercancel', sheetUp);
+  sheet.addEventListener('click', (e) => { if (e.target.closest('[data-c]')) closeSheet(); });
+  scrim.addEventListener('click', () => closeSheet());
+  function confirmSheet(title, text, okLabel, onOk) {
+    openSheet(title, `<p class="muted lead">${text}</p>`, `<button class="btn sec lgp" type="button" data-c>Отмена</button><button class="btn red lgp" type="button" id="cfOk">${okLabel}</button>`);
+    $('#cfOk').onclick = () => { closeSheet(); onOk(); };
+  }
 
-/* =========================================================
-   НАВИГАЦИЯ ПО ЭКРАНАМ
-   ========================================================= */
-let tab='feed';const overlays=[];
-const RENDER={feed:()=>{},likes:()=>renderLikes(),chats:()=>renderChats(),profile:()=>renderProfile(),settings:()=>renderSettings()};
-function go(v){if(!TABS.includes(v))return;const same=v===tab;tab=v;const i=TABS.indexOf(v);
-  $$('.view:not(.overlay)').forEach(x=>x.classList.toggle('on',x.dataset.tab===v));
-  $$('.nrow .nb-t').forEach(b=>{const on=b.dataset.v===v;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});
-  ind.style.setProperty('--i',i);nav.classList.toggle('photo',v==='feed');
-  $('#saveBar').hidden=v!=='profile';
-  setK(0,true);
-  if(same){const sc=$('#v-'+v+' .scroller');sc&&sc.scrollTo({top:0,behavior:RM()?'auto':'smooth'})}
-  else RENDER[v]();
-  tgBack()}
-function openOverlay(id){const el=$('#v-'+id);if(!overlays.includes(id))overlays.push(id);el.classList.add('on');document.body.classList.add('ov');tgBack()}
-function closeOverlay(){const id=overlays.pop();if(!id)return;$('#v-'+id).classList.remove('on');
-  if(id==='chat'){closeSearch(true);$('#msgIn').blur();cur=null;if(tab==='chats')renderChats();if(tab==='likes')renderLikes()}
-  if(id==='city')$('#cityIn').blur();
-  if(!overlays.length)document.body.classList.remove('ov');tgBack();guardClose()}
-$$('[data-back]').forEach(b=>b.addEventListener('click',()=>backAction()));
+  /* ---------- Меню-карточка: вырастает из кнопки (MorphPanel) ---------- */
+  let popP = null;
+  function openPop(anchor, items) {
+    closePop(true);
+    return new Promise((res) => {
+      const menu = LG.el('div', 'menu', items.map((it) => (it === '-' ? '<hr>' : `<button class="opt${it.red ? ' red' : ''}" type="button" role="menuitem" data-o="${it.k}">${ic(it.icon)}<span>${it.label}</span></button>`)).join(''));
+      const ar = app.getBoundingClientRect();
+      const rect = () => { const r = anchor.getBoundingClientRect(); return { x: r.left - ar.left, y: r.top - ar.top, w: r.width, h: r.height, r: r.height / 2 }; };
+      const from = rect();
+      const W = 252;
+      const Hm = items.reduce((s, it) => s + (it === '-' ? 9 : 46), 0) + 12;
+      const to = { x: Math.max(8, Math.min(ar.width - W - 8, from.x + from.w - W)), y: from.y + from.h + 8, w: W, h: Hm, r: 24 };
+      anchor.classList.add('pop-src');
+      const Pn = new LG.MorphPanel(app, { from, to, content: menu, getFrom: rect, anchorX: 1, anchorY: 0, role: 'menu', onClosed: () => { anchor.classList.remove('pop-src'); } });
+      Pn.res = res;
+      popP = Pn;
+      menu.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-o]');
+        if (!b || Pn.closing) return;
+        haptic();
+        const r = Pn.res;
+        Pn.res = null;
+        if (popP === Pn) popP = null;
+        Pn.close();
+        tgBack();
+        r && r(b.dataset.o);
+      });
+      Pn.scrim.addEventListener('pointerdown', () => { const r = Pn.res; Pn.res = null; if (popP === Pn) popP = null; tgBack(); r && r(null); });
+      menu.addEventListener('keydown', (e) => {
+        const bs = $$('button', menu), i = bs.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown') { e.preventDefault(); bs[(i + 1) % bs.length].focus(); }
+        if (e.key === 'ArrowUp') { e.preventDefault(); bs[(i - 1 + bs.length) % bs.length].focus(); }
+      });
+      hapticSel();
+      tgBack();
+      setTimeout(() => { const f = menu.querySelector('button'); f && f.focus({ preventScroll: true }); }, 140);
+    });
+  }
+  function closePop(silent) {
+    if (!popP) return false;
+    const Pn = popP;
+    popP = null;
+    const r = Pn.res;
+    Pn.res = null;
+    Pn.close();
+    r && r(null);
+    if (!silent) tgBack();
+    return true;
+  }
 
-/* Telegram: BackButton для шторок, поповера, «Это пара», поиска, диалога и выбора города */
-const isOpen=()=>pop.classList.contains('on')||sheet.classList.contains('on')||$('#match').classList.contains('on')||overlays.length>0;
-function tgBack(){if(!TG||!TG.BackButton||!tgv('6.1'))return;isOpen()?TG.BackButton.show():TG.BackButton.hide()}
-function backAction(){
-  if(closePop())return;
-  if(sheet.classList.contains('on'))return closeSheet();
-  if($('#match').classList.contains('on')){$('#match').classList.remove('on');tgBack();return}
-  if(overlays[overlays.length-1]==='chat'&&$('#v-chat').classList.contains('searching'))return closeSearch();
-  if(overlays.length)return closeOverlay()}
-document.addEventListener('keydown',e=>{if(e.key==='Escape')backAction()});
-function guardClose(){if(!TG||!tgv('6.2'))return;try{(($('#msgIn').value.trim()&&cur)||dirty)?TG.enableClosingConfirmation():TG.disableClosingConfirmation()}catch(e){}}
+  /* ---------- Интересы «по полочкам»: группы, поиск, счётчик, лимит ---------- */
+  function interestsPicker(host, o) {
+    let sel = o.selected.slice();
+    const openG = new Set(INTERESTS.filter((gr, i) => i === 0 || gr.items.some((t) => sel.includes(t))).map((gr) => gr.id));
+    host.classList.add('ipk');
+    host.innerHTML = (o.search ? `<label class="sfield glass flat"><svg class="i"><use href="#i-search"/></svg><input type="search" placeholder="Поиск по интересам" aria-label="Поиск по интересам" autocomplete="off" enterkeyhint="search" inputmode="search"></label>` : '') +
+      (o.limit ? `<p class="ipk-n" role="status" aria-live="polite"></p>` : '') +
+      INTERESTS.map((gr) => `<section class="igrp${openG.has(gr.id) ? ' open' : ''}" data-g="${gr.id}">
+<button class="igrp-h" type="button" aria-expanded="${openG.has(gr.id)}" aria-controls="ig-${o.pfx}-${gr.id}"><span class="igrp-ic">${ic(gr.icon)}</span><span class="grow ell">${gr.title}</span><span class="igrp-n"></span>${ic('chevron-down', 'igrp-ch')}</button>
+<div class="igrp-b" id="ig-${o.pfx}-${gr.id}"><div class="chips">${gr.items.map((t) => `<button class="chip lgp" type="button" data-k="${esc(t)}" aria-pressed="false">${esc(t)}</button>`).join('')}</div></div></section>`).join('') +
+      `<p class="ipk-none muted" hidden>Ничего не найдено</p>`;
+    const sync = () => {
+      $$('.chip', host).forEach((c) => { const on = sel.includes(c.dataset.k); c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
+      $$('.igrp', host).forEach((s) => {
+        const gr = INTERESTS.find((x) => x.id === s.dataset.g);
+        const n = gr.items.filter((t) => sel.includes(t)).length;
+        const el = $('.igrp-n', s);
+        el.textContent = n || '';
+        el.hidden = !n;
+      });
+      const nEl = $('.ipk-n', host);
+      if (nEl) nEl.innerHTML = `Выбрано <b>${sel.length}</b> из ${o.limit}`;
+    };
+    /* FLIP: группы ниже раскрытой плавно съезжают — анимируется только transform */
+    const flip = (fn) => {
+      const els = $$('.igrp, .ipk-none', host).concat(o.after ? $$(o.after) : []);
+      const before = new Map(els.map((e) => [e, e.getBoundingClientRect().top]));
+      fn();
+      if (RM()) return;
+      els.forEach((e) => { const d = before.get(e) - e.getBoundingClientRect().top; if (Math.abs(d) > 0.5) LG.anim(e, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 380, easing: PUSH }); });
+    };
+    host.addEventListener('click', (e) => {
+      const h = e.target.closest('.igrp-h');
+      if (h) {
+        const s = h.parentElement;
+        const on = !s.classList.contains('open');
+        flip(() => { s.classList.toggle('open', on); h.setAttribute('aria-expanded', on); });
+        if (on) openG.add(s.dataset.g); else openG.delete(s.dataset.g);
+        if (on && !RM()) LG.anim($('.chips', s), [{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+        hapticSel();
+        return;
+      }
+      const c = e.target.closest('.chip');
+      if (!c) return;
+      const t = c.dataset.k;
+      if (sel.includes(t)) sel = sel.filter((x) => x !== t);
+      else {
+        if (o.limit && sel.length >= o.limit) {
+          hapticNote('error');
+          toast(`Можно выбрать до ${o.limit} интересов — снимите один, чтобы добавить другой`);
+          if (!RM()) LG.anim(c, [{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(0)' }], { duration: 300 });
+          const n = $('.ipk-n', host);
+          if (n && !RM()) LG.anim(n, [{ color: 'var(--red)' }, { color: 'var(--red)' }, { color: '' }], { duration: 1400 });
+          return;
+        }
+        sel.push(t);
+      }
+      hapticSel();
+      sync();
+      o.onChange(sel.slice());
+    });
+    const inp = $('input', host);
+    if (inp) inp.addEventListener('input', debounce(() => {
+      const qq = NORM(inp.value.trim());
+      flip(() => {
+        let any = false;
+        $$('.igrp', host).forEach((s) => {
+          let n = 0;
+          $$('.chip', s).forEach((c) => { const ok = !qq || NORM(c.dataset.k).includes(qq); c.hidden = !ok; if (ok) n++; });
+          s.hidden = !n;
+          if (n) any = true;
+          const on = qq ? true : openG.has(s.dataset.g);
+          s.classList.toggle('open', on);
+          $('.igrp-h', s).setAttribute('aria-expanded', on);
+        });
+        $('.ipk-none', host).hidden = any;
+      });
+    }, 120));
+    sync();
+    return { get value() { return sel.slice(); } };
+  }
 
-/* =========================================================
-   ЛЕНТА
-   ========================================================= */
-const feed=$('#feed');
-const fActive=()=>JSON.stringify({...F,tags:[...F.tags].sort()})!==JSON.stringify(DEF_F);
-function fits(p,f=F){return!D.liked.includes(p.id)&&!D.passed.includes(p.id)&&!D.blocked.includes(p.id)&&!D.hidden.includes(p.id)&&!D.matches[p.id]
-  &&p.age>=f.amin&&(f.amax>=60||p.age<=f.amax)&&(f.dist>=200||(near(p)&&p.km<=f.dist))&&(f.gender==='all'||p.g===f.gender)&&(f.city==='any'||near(p))
-  &&(!f.online||p.on)&&(!f.tags.length||p.tags.some(t=>f.tags.includes(t)))}
-function cardChips(p){const mine=new Set(ME.tags);const L=[...p.tags].sort((a,b)=>mine.has(b)-mine.has(a)).slice(0,3);
-  return L.map(t=>`<span class="chip glass photo${mine.has(t)?' common':''}">${esc(t)}</span>`).join('')}
-function card(p,i){return`<section class="card" data-id="${p.id}" aria-label="${esc(p.name)}, ${p.age}">
-  <div class="ph" data-i="0">${p.ph.map((s,k)=>`<img src="${s}" alt="${k?'':esc(p.name)+', фото'}" class="${k?'':'on'}" ${i>1||k?'loading="lazy"':''} decoding="async">`).join('')}</div>
-  <div class="shade"></div><div class="bars">${p.ph.map((_,k)=>`<i class="${k?'':'on'}"></i>`).join('')}</div>
-  <span class="stamp y">ЛАЙК</span><span class="stamp n">МИМО</span>
-  <div class="info"><h2><span class="nm">${esc(p.name)}, ${p.age}</span>${p.on?'<i class="dot" title="В сети" aria-label="В сети"></i>':''}</h2>
-    <div class="meta">${ic('map-pin')}<span>${esc(cityName(p.city))}${near(p)?` · ${p.km} км`:''} · ${esc(p.job)}</span></div>
-    <p class="bio">${esc(p.bio)}</p><div class="chips">${cardChips(p)}</div></div>
-  <div class="acts">
-    <button class="act glass photo tap like" data-a="like" aria-label="Нравится" title="Нравится">${ic('heart')}</button>
-    <button class="act glass photo tap" data-a="pass" aria-label="Не нравится" title="Не нравится">${ic('x')}</button>
-    <button class="act sm glass photo tap" data-a="report" aria-label="Пожаловаться" title="Пожаловаться">${ic('flag')}</button>
-  </div></section>`}
-function renderFeed(keep){const list=P.filter(p=>fits(p)).sort((a,b)=>near(b)-near(a));
-  feed.innerHTML=list.map(card).join('')+`<section class="card empty"><div><div class="big glass">${ic('flame')}</div>
-    <h2>${fActive()?'Никого не нашлось':'На сегодня всё'}</h2><p>${fActive()?'Попробуйте расширить фильтры — рядом есть ещё люди.':'Вы посмотрели все анкеты. Загляните позже.'}</p>
-    ${fActive()?`<button class="btn pri tap" data-a="reset">Сбросить фильтры</button>`:D.passed.length?`<button class="btn glass tap" data-a="again">${ic('rotate-ccw')}Показать пропущенных</button>`:''}</div></section>`;
-  if(!keep)feed.scrollTop=0;$('#fdot').hidden=!fActive();$('#rewind').style.opacity=D.history.length?1:.55}
-const cardOf=el=>el.closest('.card[data-id]');
-function showPhoto(ph,i){const imgs=$$('img',ph),n=imgs.length;i=clamp(i,0,n-1);
-  if(+ph.dataset.i===i){if(!RM())ph.animate([{transform:'translateX(0)'},{transform:`translateX(${i?-8:8}px)`},{transform:'translateX(0)'}],{duration:220,easing:'ease-out'});return}
-  ph.dataset.i=i;imgs.forEach((im,k)=>im.classList.toggle('on',k===i));$$('.bars i',ph.closest('.card')).forEach((b,k)=>b.classList.toggle('on',k===i));hapticSel()}
-function burst(host,x,y){if(RM())return;const d=document.createElement('div');d.className='burst';d.style.left=x+'px';d.style.top=y+'px';
-  d.innerHTML='<svg viewBox="0 0 24 24"><use href="#i-heart"/></svg>';host.appendChild(d);setTimeout(()=>d.remove(),850)}
-/* касания по фото: тап — листать фото, двойной тап — лайк, свайп вбок — лайк/пропуск */
-let sd=null,lastTap=0,tapT=null;
-feed.addEventListener('pointerdown',e=>{const ph=e.target.closest('.ph');if(!ph)return;sd={ph,c:cardOf(ph),x:e.clientX,y:e.clientY,t:Date.now(),mode:null,dx:0}},{passive:true});
-feed.addEventListener('pointermove',e=>{if(!sd)return;const dx=e.clientX-sd.x,dy=e.clientY-sd.y;
-  if(!sd.mode){if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){sd.mode='v';return}if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.2){sd.mode='h';sd.c.classList.add('drag');sd.c.style.willChange='transform'}else return}
-  if(sd.mode!=='h')return;sd.dx=dx;
-  sd.c.style.transform=`translateX(${dx}px) rotate(${dx/22}deg)`;
-  $('.stamp.y',sd.c).style.opacity=clamp(dx/90,0,1);$('.stamp.n',sd.c).style.opacity=clamp(-dx/90,0,1)},{passive:true});
-feed.addEventListener('pointercancel',()=>{if(sd&&sd.mode==='h')resetDrag(sd.c);sd=null});
-function resetDrag(c){c.classList.remove('drag');c.style.transition='transform .45s var(--spring)';c.style.transform='';c.style.willChange='';
-  $$('.stamp',c).forEach(s=>s.style.opacity=0);setTimeout(()=>c.style.transition='',460)}
-feed.addEventListener('pointerup',e=>{if(!sd)return;const s=sd;sd=null;
-  if(s.mode==='h'){const p=byId(s.c.dataset.id);if(s.dx>90)like(p,s.c,{dir:1});else if(s.dx<-90)pass(p,s.c,-1);else resetDrag(s.c);return}
-  if(s.mode||Date.now()-s.t>500)return;
-  const t=Date.now(),r=s.ph.getBoundingClientRect(),cx=e.clientX-r.left,cy=e.clientY-r.top;
-  if(t-lastTap<280){clearTimeout(tapT);lastTap=0;burst(s.c,cx,cy);like(byId(s.c.dataset.id),s.c,{dbl:1});return}
-  lastTap=t;clearTimeout(tapT);tapT=setTimeout(()=>showPhoto(s.ph,+s.ph.dataset.i+(cx<r.width/2?-1:1)),230)});
-feed.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
-  if(a==='reset'){F={...DEF_F};store.set('filters',F);renderFeed();return}
-  if(a==='again'){D.passed=[];D.history=[];saveD();renderFeed();return}
-  const c=cardOf(b),p=byId(c.dataset.id);
-  if(a==='like'){const r=c.getBoundingClientRect();burst(c,r.width/2,r.height*.42);like(p,c,{})}
-  if(a==='pass')pass(p,c,-1);if(a==='report')reportSheet(p,c)});
-function flyOut(c,dir,cls){c.classList.remove('drag');c.classList.add('out');
-  c.style.transform=dir?`translateX(${dir*130}%) rotate(${dir*16}deg)`:'translateY(-6%) scale(.95)';
-  setTimeout(()=>{c.remove();$('#rewind').style.opacity=D.history.length?1:.55;if(!$('.card[data-id]',feed))renderFeed(true)},RM()?0:380)}
-function like(p,c,o={}){if(!p||D.liked.includes(p.id)||c._busy)return;c._busy=1;haptic('medium');
-  D.liked.push(p.id);D.likedAt[p.id]=Date.now();
-  const btn=$('.act.like',c);btn&&btn.classList.add('done');
-  const mutual=D.likedMe.some(([id])=>id===p.id);
-  if(mutual){D.matches[p.id]=Date.now();D.chats[p.id]=D.chats[p.id]||{unread:0,msgs:[]}}
-  saveD();badges();setTimeout(()=>{flyOut(c,o.dir||0);if(mutual)showMatch(p)},o.dir?0:o.dbl?600:380)}
-function pass(p,c,dir){if(c._busy)return;c._busy=1;haptic();D.passed.push(p.id);D.history.push(p.id);if(D.history.length>20)D.history.shift();saveD();flyOut(c,dir)}
-$('#rewind').addEventListener('click',()=>{if(!D.premium){premiumSheet('rewind');return}
-  const id=D.history.pop();if(!id){toast('Нечего возвращать');return}D.passed=D.passed.filter(x=>x!==id);saveD();renderFeed(true);
-  const c=$(`.card[data-id="${id}"]`,feed);c&&feed.insertBefore(c,feed.firstChild);feed.scrollTop=0;toast('Анкета возвращена')});
+  /* ---------- Фильтры ---------- */
+  function filtersSheet() {
+    const f = clone(F);
+    const cnt = () => P.filter((p) => pass(p, f)).length;
+    openSheet('Фильтры', `
+<div class="fsec"><div class="lbl">Возраст<b id="fa"></b></div><div id="fAge"></div></div>
+<div class="fsec"><div class="lbl">Расстояние<b id="fd"></b></div><div id="fDist"></div></div>
+<div class="fsec"><div class="lbl">Кого показывать</div><div id="fG"></div></div>
+<div class="fsec"><div class="lbl">Город</div><div id="fC"></div><p class="note">Свой город меняется в «Настройки → Данные → Город».</p></div>
+<div class="fsec"><div class="group"><div class="row"><span class="grow" id="foL">Только в сети</span><span id="fO" aria-labelledby="foL"></span></div></div></div>
+<div class="fsec"><div class="lbl">Интересы<b id="ft"></b></div><div id="fT"></div></div>`,
+    `<button class="btn sec lgp" type="button" id="fr">Сбросить</button><button class="btn pri lgp" type="button" id="fs"></button>`, { cls: 'tall' });
+    const upd = () => {
+      $('#fa').textContent = f.amin + '–' + (f.amax >= 60 ? '60+' : f.amax);
+      $('#fd').textContent = f.dist >= 200 ? 'любое' : 'до ' + f.dist + ' км';
+      $('#ft').textContent = f.tags.length ? 'выбрано ' + f.tags.length : 'любые';
+      const n = cnt();
+      $('#fs').textContent = n ? `Показать ${n} ${plural(n, 'анкету', 'анкеты', 'анкет')}` : 'Нет анкет';
+    };
+    new LG.GlassSlider($('#fAge'), { min: 18, max: 60, step: 1, gap: 1, value: [f.amin, Math.min(60, f.amax)], labels: ['Возраст от', 'Возраст до'], onInput: ([a, b]) => { f.amin = a; f.amax = b; upd(); } });
+    new LG.GlassSlider($('#fDist'), { min: 1, max: 200, step: 1, value: f.dist, labels: ['Расстояние, км'], onInput: (v) => { f.dist = v; upd(); } });
+    new LG.GlassSeg($('#fG'), { label: 'Кого показывать', items: [{ k: 'f', html: 'Женщин' }, { k: 'm', html: 'Мужчин' }, { k: 'all', html: 'Всех' }], value: f.gender, onChange: (k) => { f.gender = k; upd(); } });
+    new LG.GlassSeg($('#fC'), { label: 'Город', items: [{ k: 'any', html: 'Любой' }, { k: 'mine', html: `<span class="ell">${esc(cityName(S.city))}</span>` }], value: f.city, onChange: (k) => { f.city = k; upd(); } });
+    new LG.GlassSwitch($('#fO'), { checked: f.online, onChange: (v) => { f.online = v; upd(); } });
+    interestsPicker($('#fT'), { selected: f.tags, limit: 0, pfx: 'f', onChange: (t) => { f.tags = t; upd(); } });
+    upd();
+    $('#fr').onclick = () => { haptic(); F = { ...DEF_F }; store.set('filters', F); closeSheet(); renderFeed(); toast('Фильтры сброшены'); };
+    $('#fs').onclick = () => { F = f; store.set('filters', F); closeSheet(); renderFeed(); haptic(); };
+  }
 
-/* «Это пара!» */
-function showMatch(p){const m=$('#match');haptic('heavy');hapticNote('success');
-  m.innerHTML=`<div><div class="pair2"><img src="${ME.photos[0]||MY_PH}" alt="Вы"><img src="${thumb(p)}" alt="${esc(p.name)}"><span class="hh">${ic('heart')}</span></div>
-    <h2>Это пара!</h2><p>Вы и ${esc(p.name)} понравились друг другу</p>
-    <button class="btn pri tap" id="mGo">${ic('message-circle')}Написать ${fem(p)?'ей':'ему'}</button><button class="btn glass photo tap" id="mNo">Смотреть дальше</button></div>`;
-  requestAnimationFrame(()=>m.classList.add('on'));tgBack();
-  $('#mGo').onclick=()=>{m.classList.remove('on');openChat(p.id)};$('#mNo').onclick=()=>{m.classList.remove('on');tgBack()}}
+  /* ---------- Жалоба и блокировка ---------- */
+  function reportSheet(p, c, fromChat) {
+    const R = ['Фейковая анкета', 'Неприемлемые фото', 'Оскорбления или угрозы', 'Спам или реклама', 'Похоже на несовершеннолетнего', 'Другое'];
+    openSheet(`Пожаловаться на ${esc(p.name)}`, `<p class="muted lead">${fem(p) ? 'Она' : 'Он'} не узнает о жалобе. Анкета сразу скроется из вашей ленты.</p>
+<div class="group">${R.map((r, i) => `<button class="row opt" type="button" data-r="${i}"><span class="grow">${r}</span>${chev()}</button>`).join('')}</div>
+<div class="group gap"><button class="row opt red" type="button" data-r="block">${ic('ban')}<span class="grow">Заблокировать</span></button></div>`);
+    $('.sh-b', sheet).onclick = (e) => {
+      const b = e.target.closest('[data-r]');
+      if (!b) return;
+      if (b.dataset.r === 'block') { block(p.id); closeSheet(); toast(`${p.name} ${fem(p) ? 'заблокирована' : 'заблокирован'}`); }
+      else { D.reports.push({ id: p.id, reason: R[b.dataset.r], at: Date.now() }); D.hidden.push(p.id); save(); closeSheet(); toast('Спасибо. Жалоба сохранена, анкета скрыта'); }
+      haptic('medium');
+      if (c) flyOut(c, -1, 0);
+      if (fromChat) go('chats');
+    };
+  }
+  function block(id) { if (!D.blocked.includes(id)) D.blocked.push(id); delete D.matches[id]; save(); badges(); }
 
-/* =========================================================
-   ИНТЕРЕСЫ: 50 в 7 группах, поиск, счётчики, сворачивание
-   ========================================================= */
-function interestPicker(host,sel,{limit=0,onChange=()=>{},title=''}={}){
-  const open=new Set([INTERESTS[0].id,...INTERESTS.filter(g=>g.items.some(t=>sel.includes(t))).map(g=>g.id)]);let q='';
-  const cnt=()=>limit?`Выбрано <b>${sel.length}</b> из ${limit}`:sel.length?`Выбрано <b>${sel.length}</b>`:'Любые';
-  host.classList.add('ipick');
-  host.innerHTML=`<div class="ihead"><label class="sfield glass flat">${ic('search')}<input type="search" placeholder="Найти интерес" aria-label="Поиск по интересам" inputmode="search" enterkeyhint="search" autocomplete="off"></label><span class="icount">${cnt()}</span></div><div class="igrps"></div>`;
-  const box=$('.igrps',host),inp=$('input',host);
-  function hlName(t){if(!q)return esc(t);const n=NORM(t),ix=n.indexOf(q);return ix<0?esc(t):esc(t.slice(0,ix))+`<mark>${esc(t.slice(ix,ix+q.length))}</mark>`+esc(t.slice(ix+q.length))}
-  function draw(){let h='';
-    INTERESTS.forEach(g=>{const items=q?g.items.filter(t=>NORM(t).includes(q)):g.items;if(!items.length)return;const n=g.items.filter(t=>sel.includes(t)).length;const isOpen=q||open.has(g.id);
-      h+=`<div class="igrp glass flat${isOpen?' open':''}" data-g="${g.id}"><button class="tap" type="button" aria-expanded="${!!isOpen}"><span class="gi">${ic(g.icon)}</span><span class="grow">${g.title}</span><span class="gc${n?' has':''}">${n||''}</span>${ic('chevron-right','class="i chev"')}</button>
-        <div class="chips">${items.map(t=>`<button class="chip tap${sel.includes(t)?' on':''}" type="button" data-t="${esc(t)}" aria-pressed="${sel.includes(t)}"><span>${hlName(t)}</span></button>`).join('')}</div></div>`});
-    box.innerHTML=h||`<p class="muted" style="text-align:center;margin:18px 0">Ничего не найдено</p>`}
-  draw();
-  inp.addEventListener('input',debounce(()=>{q=NORM(inp.value.trim());draw()},100));
-  box.addEventListener('click',e=>{const chip=e.target.closest('[data-t]');
-    if(chip){const t=chip.dataset.t;
-      if(sel.includes(t))sel.splice(sel.indexOf(t),1);
-      else{if(limit&&sel.length>=limit){haptic('rigid');hapticNote('warning');toast(`Можно выбрать до ${limit} интересов`);chip.animate&&!RM()&&chip.animate([{transform:'translateX(0)'},{transform:'translateX(-5px)'},{transform:'translateX(5px)'},{transform:'translateX(0)'}],{duration:240});return}sel.push(t)}
-      hapticSel();const on=sel.includes(t);chip.classList.toggle('on',on);chip.setAttribute('aria-pressed',on);
-      const g=chip.closest('.igrp'),gd=INTERESTS.find(x=>x.id===g.dataset.g),n=gd.items.filter(x=>sel.includes(x)).length,gc=$('.gc',g);gc.textContent=n||'';gc.classList.toggle('has',!!n);
-      $('.icount',host).innerHTML=cnt();onChange(sel);return}
-    const hb=e.target.closest('.igrp>button');if(hb&&!q){const g=hb.parentNode,id=g.dataset.g;open.has(id)?open.delete(id):open.add(id);g.classList.toggle('open');hb.setAttribute('aria-expanded',g.classList.contains('open'));hapticSel()}});
-}
+  /* ---------- Premium (демо, без оплаты) ---------- */
+  let plan = 1;
+  function premiumSheet(why) {
+    const PL = [['1 неделя', '149', '≈ 21 ⭐ в день'], ['1 месяц', '399', 'Популярный · экономия 38%'], ['3 месяца', '899', 'Выгоднее всего · экономия 54%']];
+    const perks = [['eye', 'Кто вас лайкнул', 'Все симпатии без размытия'], ['undo-2', 'Вернуть анкету', 'Если пропустили случайно'], ['zap', 'Больше лайков', 'Без дневного лимита'], ['star', 'Приоритет в ленте', 'Вас видят раньше других'], ['sliders-horizontal', 'Расширенные фильтры', 'Интересы, онлайн и не только']];
+    const head = { rewind: 'Вернуть анкету можно с Premium', likes: 'Посмотрите, кто вас лайкнул' }[why] || `${APP_NAME} Premium`;
+    openSheet('', `<div class="pmhead"><div class="ico-big acc">${ic('crown')}</div><h2>${head}</h2><p class="muted">${D.premium ? 'Подписка активна (тестовый режим)' : 'Знакомьтесь быстрее и не упускайте симпатии'}</p></div>
+<div class="perks">${perks.map(([i, a, b]) => `<div class="perk"><span class="pic">${ic(i)}</span><span><b>${a}</b><small class="muted">${b}</small></span></div>`).join('')}</div>
+<div class="plans" id="plans" role="radiogroup" aria-label="Тариф">${PL.map(([a, pr, s], i) => `<button class="plan lgp${i === plan ? ' on' : ''}" type="button" role="radio" aria-checked="${i === plan}" data-p="${i}" data-grow="1.03"><span class="grow"><b>${a}</b><small>${s}</small></span><span class="pr">${pr}&nbsp;<span aria-label="звёзд Telegram">⭐</span></span></button>`).join('')}</div>
+<p class="note" id="payNote">Оплата — через Telegram Stars внутри Telegram. Подписка продлевается вручную, без автосписаний.</p>`,
+    `<button class="btn pri w lgp" type="button" id="buy">${D.premium ? 'Premium уже активен' : 'Оплатить в Telegram'}</button>`, { cls: 'tall' });
+    $('#plans').onclick = (e) => { const b = e.target.closest('[data-p]'); if (!b) return; plan = +b.dataset.p; hapticSel(); $$('#plans .plan').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); }); };
+    $('#buy').onclick = () => {
+      if (D.premium) { closeSheet(); return; }
+      hapticNote('warning');
+      $('#payNote').innerHTML = '<b class="acc-t">Оплата пока недоступна.</b> Она откроется внутри Telegram, когда будет подключён бот и сервер счетов. Ничего не списано.';
+    };
+  }
 
-/* =========================================================
-   ФИЛЬТРЫ
-   ========================================================= */
-$('#openFilters').addEventListener('click',()=>{const f=JSON.parse(JSON.stringify(F));
-  const cnt=()=>P.filter(p=>fits(p,f)).length;
-  openSheet('Фильтры',`<div class="sec"><div class="lbl2">Возраст<b id="fa"></b></div>
-    <div class="range"><div class="tr"></div><div class="fl" id="ff"></div><input type="range" min="18" max="60" value="${f.amin}" id="amin" aria-label="Возраст от"><input type="range" min="18" max="60" value="${f.amax}" id="amax" aria-label="Возраст до"></div></div>
-  <div class="sec"><div class="lbl2">Расстояние<b id="fd"></b></div><div class="range"><div class="tr"></div><div class="fl" id="fdf" style="left:0"></div><input type="range" min="1" max="200" value="${f.dist}" id="dist" aria-label="Расстояние"></div></div>
-  <div class="sec"><div class="lbl2">Кого показывать</div><div class="seg" id="fg" role="radiogroup">${segHTML([['f','Женщин'],['m','Мужчин'],['all','Всех']],f.gender)}</div></div>
-  <div class="sec"><div class="lbl2">Город</div><div class="seg" id="fc" role="radiogroup">${segHTML([['any','Любой'],['mine',esc(cityName(S.city))]],f.city)}</div>
-    <p class="note" style="margin:8px 4px 0">Свой город меняется в «Настройки → Данные → Город».</p></div>
-  <div class="sec group"><label class="row"><span class="grow">Только в сети</span><input type="checkbox" class="sw" id="fo" ${f.online?'checked':''}></label></div>
-  <div class="sec"><div class="lbl2">Интересы</div><div id="fi"></div></div>`,
-  `<button class="btn glass flat tap" id="fr">Сбросить</button><button class="btn pri tap" id="fs"></button>`);
-  const upd=()=>{const a=$('#amin'),b=$('#amax');f.amin=+a.value;f.amax=+b.value;
-    if(f.amin>f.amax-1){if(document.activeElement===a){f.amin=f.amax-1;a.value=f.amin}else{f.amax=f.amin+1;b.value=f.amax}}
-    $('#fa').textContent=f.amin+'–'+(f.amax>=60?'60+':f.amax);const L=(f.amin-18)/42*100,R=(f.amax-18)/42*100;$('#ff').style.left=L+'%';$('#ff').style.width=(R-L)+'%';
-    f.dist=+$('#dist').value;$('#fd').textContent=f.dist>=200?'любое':'до '+f.dist+' км';$('#fdf').style.width=(f.dist-1)/199*100+'%';
-    const n=cnt();$('#fs').textContent=n?`Показать ${n} ${plural(n,'анкету','анкеты','анкет')}`:'Нет анкет';$('#fs').disabled=!n};
-  upd();['amin','amax','dist'].forEach(id=>$('#'+id).addEventListener('input',upd));
-  bindSeg($('#fg'),k=>{f.gender=k;upd()});bindSeg($('#fc'),k=>{f.city=k;upd()});
-  $('#fo').onchange=e=>{f.online=e.target.checked;hapticSel();upd()};
-  interestPicker($('#fi'),f.tags,{onChange:upd});
-  $('#fr').onclick=()=>{haptic();F={...DEF_F};store.set('filters',F);closeSheet();renderFeed();toast('Фильтры сброшены')};
-  $('#fs').onclick=()=>{F=f;store.set('filters',F);closeSheet();renderFeed();haptic()}});
+  /* ---------- Симпатии ---------- */
+  let likesTab = 'in';
+  function renderLikes() {
+    const box = $('#likesBox');
+    const mt = Object.entries(D.matches).filter(([id]) => !D.blocked.includes(+id)).sort((a, b) => b[1] - a[1]);
+    const inn = D.likedMe.filter(([id]) => !D.blocked.includes(id) && !D.hidden.includes(id)).sort((a, b) => b[1] - a[1]);
+    const out = D.liked.filter((id) => !D.blocked.includes(id)).map((id) => [id, D.likedAt[id] || Date.now()]).sort((a, b) => b[1] - a[1]);
+    const st = (id) => (D.matches[id] ? '<span class="st acc">Взаимно</span>' : '');
+    let grid;
+    if (likesTab === 'in') {
+      grid = inn.length ? inn.map(([id, at], i) => {
+        const p = byId(id), lock = !D.premium && !D.matches[id] && i > 0;
+        return `<button class="lc lgp${lock ? ' locked' : ''}" type="button" data-id="${id}" data-lock="${lock ? 1 : ''}" data-grow="1.04" data-follow="0" aria-label="${lock ? 'Скрытая симпатия. Откройте с Premium' : esc(p.name) + ', ' + p.age}"><img src="${thumb(p)}" alt="" loading="lazy" decoding="async">${lock ? '' : st(id)}
+<span class="cap"><b class="ell">${lock ? 'Кто-то рядом' : esc(p.name) + ', ' + p.age}</b><small>${lock ? 'Откройте с Premium' : 'лайк ' + rel(at)}</small></span>
+${lock ? `<span class="lb glass photo">${ic('lock')}</span>` : D.matches[id] ? `<span class="lb glass photo">${ic('message-circle')}</span>` : `<span class="lb acc">${ic('heart', 'fill')}</span>`}</button>`;
+      }).join('') : `<p class="muted gempty">Пока никто не лайкнул. Заполните профиль — так вас увидят чаще.</p>`;
+    } else {
+      grid = out.length ? out.map(([id, at]) => { const p = byId(id); return `<button class="lc lgp" type="button" data-id="${id}" data-grow="1.04" data-follow="0" aria-label="${esc(p.name)}, ${p.age}"><img src="${thumb(p)}" alt="" loading="lazy" decoding="async">${D.matches[id] ? st(id) : '<span class="st glass photo">Ждём ответа</span>'}<span class="cap"><b class="ell">${esc(p.name)}, ${p.age}</b><small>вы лайкнули ${rel(at)}</small></span></button>`; }).join('')
+        : `<p class="muted gempty">Здесь появятся те, кого вы лайкнули в ленте.</p>`;
+    }
+    const locked = !D.premium && inn.filter(([id]) => !D.matches[id]).length > 1;
+    box.innerHTML = `<h1>Симпатии</h1>
+${mt.length ? `<h3>Пары · ${mt.length}</h3><div class="matches">${mt.map(([id]) => { const p = byId(id); return `<button class="mt lgp" type="button" data-chat="${id}" aria-label="Чат с ${esc(p.name)}"><span class="ring"><img src="${thumb(p)}" alt=""></span><span class="ell">${esc(shortName(p))}</span></button>`; }).join('')}</div>` : ''}
+${locked && likesTab === 'in' ? `<button class="pbanner glass lgp" type="button" data-prem data-grow="1.03"><span class="tile acc">${ic('eye')}</span><span class="grow"><b>Узнайте, кто вас лайкнул</b><small>Все симпатии — в ${APP_NAME} Premium</small></span>${chev()}</button>` : ''}
+<div id="likesSeg" class="segw"></div>
+<div class="grid">${grid}</div>`;
+    new LG.GlassSeg($('#likesSeg'), { label: 'Симпатии', items: [{ k: 'in', html: `Вас лайкнули · ${inn.length}` }, { k: 'out', html: `Вы лайкнули · ${out.length}` }], value: likesTab, onChange: (k) => { likesTab = k; setTimeout(() => { if (likesTab === k) renderLikes(); }, 170); } });
+    box.onclick = (e) => {
+      if (e.target.closest('[data-prem]')) { premiumSheet('likes'); return; }
+      const ch = e.target.closest('[data-chat]');
+      if (ch) { openChat(+ch.dataset.chat); return; }
+      const c = e.target.closest('.lc');
+      if (!c) return;
+      const id = +c.dataset.id, p = byId(id);
+      if (c.dataset.lock) { premiumSheet('likes'); return; }
+      if (D.matches[id]) { openChat(id); return; }
+      profileSheet(p, likesTab === 'in');
+    };
+  }
+  function profileSheet(p, canLike) {
+    const mine = new Set(ME.tags);
+    openSheet(`${esc(p.name)}, ${p.age}`, `<div class="hero"><img src="${photo(p.ph[0])}" alt=""></div>
+<p class="muted pmeta">${ic('map-pin')}<span>${esc(cityName(p.city))}${near(p) ? ' · ' + p.km + ' км' : ''} · ${esc(p.job)}</span></p><p class="pbio">${esc(p.bio)}</p>
+<div class="chips">${p.tags.map((t) => `<span class="chip${mine.has(t) ? ' common' : ''}">${esc(t)}</span>`).join('')}</div>`,
+    canLike && !D.liked.includes(p.id) ? `<button class="btn sec lgp" type="button" id="psN">${ic('x')}Пропустить</button><button class="btn pri lgp" type="button" id="psY">${ic('heart', 'fill')}Лайк в ответ</button>` : `<button class="btn sec w lgp" type="button" data-c>Закрыть</button>`, { cls: 'tall' });
+    const y = $('#psY'), n = $('#psN');
+    if (y) y.onclick = () => { D.liked.push(p.id); D.likedAt[p.id] = Date.now(); D.matches[p.id] = Date.now(); D.chats[p.id] = D.chats[p.id] || { unread: 0, msgs: [] }; save(); closeSheet(); badges(); renderLikes(); renderFeed(true); setTimeout(() => showMatch(p), 260); };
+    if (n) n.onclick = () => { D.hidden.push(p.id); save(); closeSheet(); badges(); renderLikes(); };
+  }
 
-/* =========================================================
-   ЖАЛОБА / БЛОКИРОВКА
-   ========================================================= */
-function reportSheet(p,c,fromChat){
-  const R=['Фейковая анкета','Неприемлемые фото','Оскорбления или угрозы','Спам или реклама','Похоже на несовершеннолетнего','Другое'];
-  openSheet(`Пожаловаться на ${esc(p.name)}`,`<p class="muted" style="margin:0 4px 12px;line-height:1.4">${fem(p)?'Она':'Он'} не узнает о жалобе. Анкета сразу скроется из вашей ленты.</p>
-    <div class="group">${R.map((r,i)=>`<button class="opt tap" data-r="${i}">${r}</button>`).join('')}</div>
-    <div class="group" style="margin-top:12px"><button class="opt tap red" data-r="block">${ic('ban')}Заблокировать</button></div>`);
-  $('.sh-b',sheet).onclick=e=>{const b=e.target.closest('[data-r]');if(!b)return;
-    if(b.dataset.r==='block'){block(p.id);closeSheet();toast(`${p.name} ${fem(p)?'заблокирована':'заблокирован'}`)}
-    else{D.reports.push({id:p.id,reason:R[b.dataset.r],at:Date.now()});D.hidden.push(p.id);saveD();closeSheet();toast('Спасибо. Жалоба отправлена, анкета скрыта')}
-    hapticNote('success');if(c)flyOut(c,-1);if(fromChat&&overlays.includes('chat'))closeOverlay();badges()}}
-function block(id){if(!D.blocked.includes(id))D.blocked.push(id);delete D.matches[id];saveD();badges()}
+  /* ---------- Чаты ---------- */
+  let q = '';
+  function renderChats() {
+    const box = $('#chatsBox');
+    if (!$('#cq', box)) {
+      box.innerHTML = `<h1>Чаты</h1><label class="sfield glass"><svg class="i"><use href="#i-search"/></svg><input id="cq" type="search" placeholder="Поиск по имени и сообщениям" aria-label="Поиск по имени и сообщениям" autocomplete="off" enterkeyhint="search" inputmode="search"></label><div id="clist" class="clist"></div>`;
+      $('#cq').addEventListener('input', debounce((e) => { q = NORM(e.target.value.trim()); renderChats(); }, 150));
+      $('#clist').onclick = (e) => { const b = e.target.closest('[data-id]'); b && openChat(+b.dataset.id); };
+    }
+    const items = Object.entries(D.chats).filter(([id]) => D.matches[id] && !D.blocked.includes(+id)).map(([id, c]) => { const last = c.msgs[c.msgs.length - 1]; return { p: byId(id), c, last, at: last ? last.at : D.matches[id] }; })
+      .filter((x) => !q || NORM(x.p.name).includes(q) || x.c.msgs.some((m) => NORM(m.t).includes(q))).sort((a, b) => b.at - a.at);
+    $('#clist').innerHTML = items.length ? items.map(({ p, c, last, at }) => `<button class="ci lgp" type="button" data-id="${p.id}" data-grow="1.02" data-follow="0"><img class="av" src="${thumb(p)}" alt="" decoding="async">
+<span class="grow"><span class="t1"><span class="ell">${esc(p.name)}</span><time>${shortT(at)}</time></span>
+<span class="t2">${last ? `<span class="ell">${last.me ? 'Вы: ' : ''}${esc(last.t)}</span>` : `<span class="cnew ell">Новая пара · напишите первым</span>`}${c.unread ? `<span class="ub" aria-label="непрочитанных: ${c.unread}">${c.unread}</span>` : last && last.me ? `<span class="rd${last.read ? ' on' : ''}">${ic(last.read ? 'check-check' : 'check')}</span>` : ''}</span></span></button>`).join('')
+      : `<div class="cempty"><div class="ico-big glass">${ic(q ? 'search-x' : 'message-circle')}</div><h2>${q ? 'Ничего не найдено' : 'Пока нет чатов'}</h2><p class="muted">${q ? 'Попробуйте другое имя или слово' : 'Взаимные лайки появятся здесь — и можно будет написать'}</p></div>`;
+  }
 
-/* =========================================================
-   СИМПАТИИ
-   ========================================================= */
-let likesTab='in';
-function badges(){const nl=D.likedMe.filter(([id])=>!D.blocked.includes(id)&&!D.hidden.includes(id)&&!D.matches[id]).length;
-  const nc=Object.entries(D.chats).reduce((s,[id,c])=>s+(D.blocked.includes(+id)||!D.matches[id]?0:c.unread||0),0);
-  const set=(v,n)=>$$(`.nb-t[data-v="${v}"] .nb`,nav).forEach(b=>{b.hidden=!n;b.textContent=n>99?'99+':n});
-  set('likes',nl);set('chats',nc);
-  $('.nrow [data-v=likes]').setAttribute('aria-label','Симпатии'+(nl?`, новых: ${nl}`:''));$('.nrow [data-v=chats]').setAttribute('aria-label','Чаты'+(nc?`, непрочитанных: ${nc}`:''))}
-function renderLikes(){const box=$('#likesBox');
-  const mt=Object.entries(D.matches).filter(([id])=>!D.blocked.includes(+id)&&byId(id)).sort((a,b)=>b[1]-a[1]);
-  const inn=D.likedMe.filter(([id])=>!D.blocked.includes(id)&&!D.hidden.includes(id)&&byId(id)).sort((a,b)=>b[1]-a[1]);
-  const out=D.liked.filter(id=>!D.blocked.includes(id)&&byId(id)).map(id=>[id,D.likedAt[id]||Date.now()]).sort((a,b)=>b[1]-a[1]);
-  const st=id=>D.matches[id]?'<span class="st mu">Взаимно</span>':'';
-  let grid;
-  if(likesTab==='in')grid=inn.length?inn.map(([id,at],i)=>{const p=byId(id),lock=!D.premium&&!D.matches[id]&&i>0;
-    return`<button class="lc tap ${lock?'locked':'hasb'}" data-id="${id}" data-lock="${lock?1:''}"><img src="${thumb(p)}" alt="" decoding="async" loading="lazy">${lock?`<span class="lk glass photo">${ic('lock')}</span>`:st(id)}
-      <span class="cap glass photo"><b>${lock?'Кто-то рядом':esc(p.name)+', '+p.age}</b><small>${lock?'Откройте с Premium':'лайк '+rel(at)}</small></span>
-      ${lock?'':D.matches[id]?`<span class="lb glass photo">${ic('message-circle')}</span>`:`<span class="lb hl">${ic('heart')}</span>`}</button>`}).join('')
-    :`<p class="muted" style="grid-column:1/-1;text-align:center;padding:30px 10px">Пока никто не лайкнул. Заполните профиль — так вас увидят чаще.</p>`;
-  else grid=out.length?out.map(([id,at])=>{const p=byId(id);return`<button class="lc tap" data-id="${id}"><img src="${thumb(p)}" alt="" decoding="async" loading="lazy">${D.matches[id]?st(id):'<span class="st glass photo">Ждём ответа</span>'}
-      <span class="cap glass photo"><b>${esc(p.name)}, ${p.age}</b><small>вы лайкнули ${rel(at)}</small></span></button>`}).join('')
-    :`<p class="muted" style="grid-column:1/-1;text-align:center;padding:30px 10px">Здесь появятся те, кого вы лайкнули в ленте.</p>`;
-  const locked=!D.premium&&inn.filter(([id])=>!D.matches[id]).length>1;
-  box.innerHTML=`<h1>Симпатии</h1>
-  ${mt.length?`<h3 style="margin-top:0">Пары · ${mt.length}</h3><div class="pairs">${mt.map(([id])=>{const p=byId(id);return`<button class="pair tap" data-chat="${id}" aria-label="Чат: ${esc(p.name)}"><img src="${thumb(p)}" alt=""><span>${esc(shortName(p))}</span></button>`}).join('')}</div>`:''}
-  ${locked&&likesTab==='in'?`<button class="pbanner glass strong tap" data-prem><span class="pi">${ic('eye')}</span><span class="grow"><b>Узнайте, кто вас лайкнул</b><small>Все симпатии — в ${esc(APP_NAME)} Premium</small></span>${ic('chevron-right','class="i chev" style="color:var(--mute);width:18px;height:18px"')}</button>`:''}
-  <div class="seg" id="likeSeg" role="radiogroup">${segHTML([['in',`Вас лайкнули · ${inn.length}`],['out',`Вы лайкнули · ${out.length}`]],likesTab)}</div>
-  <div class="grid">${grid}</div>`;
-  segFix(false);bindSeg($('#likeSeg'),k=>{likesTab=k;renderLikes()})}
-$('#likesBox').addEventListener('click',e=>{
-  if(e.target.closest('[data-prem]'))return premiumSheet('likes');
-  const ch=e.target.closest('[data-chat]');if(ch)return openChat(+ch.dataset.chat);
-  const c=e.target.closest('.lc');if(!c)return;const id=+c.dataset.id,p=byId(id);
-  if(c.dataset.lock)return premiumSheet('likes');
-  if(D.matches[id])return openChat(id);
-  profileSheet(p,likesTab==='in')});
-function profileSheet(p,canLike){
-  openSheet(`${esc(p.name)}, ${p.age}`,`<div class="hero" style="aspect-ratio:3/3.4"><img src="${p.ph[0]}" alt="" decoding="async"></div>
-    <p class="muted" style="margin:12px 4px 4px">${esc(cityName(p.city))}${near(p)?' · '+p.km+' км':''} · ${esc(p.job)}</p><p style="margin:0 4px 12px;line-height:1.4">${esc(p.bio)}</p>
-    <div class="chips">${p.tags.map(t=>`<span class="chip glass flat${ME.tags.includes(t)?' common':''}">${esc(t)}</span>`).join('')}</div>`,
-    canLike&&!D.liked.includes(p.id)?`<button class="btn glass flat tap" id="psN">${ic('x')}Пропустить</button><button class="btn pri tap" id="psY">${ic('heart')}Лайк в ответ</button>`:`<button class="btn glass flat tap w" data-c>Закрыть</button>`);
-  const y=$('#psY'),n=$('#psN');
-  if(y)y.onclick=()=>{D.liked.push(p.id);D.likedAt[p.id]=Date.now();D.matches[p.id]=Date.now();D.chats[p.id]=D.chats[p.id]||{unread:0,msgs:[]};saveD();closeSheet();badges();renderLikes();renderFeed(true);setTimeout(()=>showMatch(p),250)};
-  if(n)n.onclick=()=>{D.hidden.push(p.id);saveD();closeSheet();badges();renderLikes()}}
+  /* ---------- Диалог ---------- */
+  let cur = null, replyTo = null, typing = null;
+  const chead = new LG.LiquidBar($('#chatHead'), { H: 44 });
+  const hbtn = (icon, label, fn) => { const b = LG.el('button', 'hb', ic(icon)); b.type = 'button'; b.setAttribute('aria-label', label); b.title = label; b.onclick = fn; return b; };
+  const HB = {
+    back: hbtn('chevron-left', 'Назад', () => backAction()),
+    who: (() => { const b = LG.el('button', 'who'); b.type = 'button'; b.onclick = () => profileSheet(byId(cur), false); return b; })(),
+    search: hbtn('search', 'Поиск по сообщениям', () => openSearch()),
+    more: hbtn('ellipsis', 'Действия', (e) => chatActions(e.currentTarget)),
+    field: LG.el('label', 'hfield', `${ic('search')}<input id="csIn" type="search" placeholder="Поиск в чате" aria-label="Поиск по сообщениям" enterkeyhint="search" inputmode="search" autocomplete="off">`),
+    close: hbtn('x', 'Закрыть поиск', () => closeSearch()),
+  };
+  const inTGBack = () => !!(TG && tgv('6.1') && TG.BackButton);
+  function layoutHead(searching, anim) {
+    chead.resize();
+    const W = chead.W;
+    const hasBack = !inTGBack();
+    const L = hasBack ? 60 : 8;
+    const grp = searching
+      ? [{ key: 'main', l: 8, r: W - 60, el: HB.field }, { key: 'act', l: W - 52, r: W - 8, el: HB.close }]
+      : [...(hasBack ? [{ key: 'back', l: 8, r: 52, el: HB.back }] : []), { key: 'main', l: L, r: W - 112, el: HB.who }, { key: 'srch', l: W - 104, r: W - 60, el: HB.search }, { key: 'act', l: W - 52, r: W - 8, el: HB.more }];
+    chead.setState(grp, { animate: anim });
+  }
+  const msgs = $('#msgs');
+  const msgIn = $('#msgIn'), sendBtn = $('#sendBtn');
+  function openChat(id) {
+    cur = id;
+    const p = byId(id), c = (D.chats[id] = D.chats[id] || { unread: 0, msgs: [] });
+    c.unread = 0;
+    save();
+    badges();
+    HB.who.innerHTML = `<img src="${thumb(p)}" alt=""><span class="wt"><b class="ell">${esc(p.name)}</b><small>${p.on ? 'в сети' : fem(p) ? 'была недавно' : 'был недавно'}</small></span>`;
+    HB.who.setAttribute('aria-label', `Профиль: ${p.name}`);
+    resetSearch();
+    clearReply();
+    msgIn.value = '';
+    syncSend();
+    closeSheet();
+    go('chat');
+    layoutHead(false, false);
+    renderMsgs(true);
+    requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
+    guardClose();
+  }
+  /* поиск по сообщениям */
+  const SR = { q: '', n: 0, i: -1 };
+  let hitK = 0;
+  function hl(t) {
+    if (!SR.q) return esc(t);
+    const n = NORM(t), L = SR.q.length;
+    let out = '', p = 0, ix;
+    while ((ix = n.indexOf(SR.q, p)) !== -1) { out += esc(t.slice(p, ix)) + `<mark class="hl${hitK === SR.i ? ' cur' : ''}" data-k="${hitK}">${esc(t.slice(ix, ix + L))}</mark>`; hitK++; p = ix + L; }
+    return out + esc(t.slice(p));
+  }
+  function renderMsgs(jump) {
+    const p = byId(cur), c = D.chats[cur];
+    if (!p || !c) return;
+    let html = '', lastDay = '';
+    hitK = 0;
+    if (!c.msgs.length) html = `<div class="cfirst"><img src="${thumb(p)}" alt=""><h2>У вас пара: ${esc(p.name)}</h2><p class="muted">${new Date(D.matches[cur] || Date.now()).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}. Начните с чего-нибудь из ${fem(p) ? 'её' : 'его'} профиля:</p>
+<div class="chips">${[`Привет, ${p.name}! 👋`, `${p.tags[0]} — это давно?`, 'Как проходит день?'].map((s) => `<button class="chip lgp" type="button" data-ice="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+    c.msgs.forEach((m) => {
+      const d = dayLbl(m.at);
+      if (d !== lastDay) { html += `<div class="day">${d}</div>`; lastDay = d; }
+      html += `<div class="m ${m.me ? 'out' : 'in'}${Date.now() - m.id < 1500 ? ' new' : ''}" data-mid="${m.id}"><span class="ri">${ic('reply')}</span>${m.reply ? `<div class="q"><b>${m.reply.me ? 'Вы' : esc(p.name)}</b>${esc(m.reply.t)}</div>` : ''}${hl(m.t)}<span class="tm">${hm(m.at)}${m.me ? ic(m.read ? 'check-check' : 'check') : ''}</span></div>`;
+    });
+    if (typing === cur) html += '<div class="typing" role="status" aria-label="печатает"><i></i><i></i><i></i></div>';
+    const nearBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 120;
+    msgs.innerHTML = html;
+    if (SR.q) { SR.n = hitK; if (SR.i >= SR.n) SR.i = SR.n - 1; updCount(); }
+    else if (jump || nearBottom) msgs.scrollTop = msgs.scrollHeight;
+  }
+  function updCount() {
+    $('#sCount').textContent = !SR.q ? 'Введите слово для поиска' : SR.n ? `${SR.i + 1} из ${SR.n}` : 'Ничего не найдено';
+    $('#sUp').disabled = !SR.n || SR.i <= 0;
+    $('#sDn').disabled = !SR.n || SR.i >= SR.n - 1;
+  }
+  function goHit(i) {
+    if (!SR.n) return;
+    SR.i = Math.max(0, Math.min(SR.n - 1, i));
+    $$('#msgs mark.cur').forEach((m) => m.classList.remove('cur'));
+    const el = $(`#msgs mark[data-k="${SR.i}"]`);
+    updCount();
+    if (!el) return;
+    el.classList.add('cur');
+    const r = el.getBoundingClientRect(), br = msgs.getBoundingClientRect();
+    msgs.scrollBy({ top: r.top - br.top - br.height / 2 + r.height / 2, behavior: RM() ? 'auto' : 'smooth' });
+  }
+  const csIn = $('#csIn', HB.field);
+  const runSearch = debounce(() => {
+    SR.q = NORM(csIn.value.trim());
+    SR.i = -1;
+    hitK = 0;
+    if (!SR.q) { SR.n = 0; renderMsgs(false); updCount(); return; }
+    // первое совпадение — самое новое, как в Telegram; стрелка ↑ ведёт к более старым
+    let n = 0;
+    D.chats[cur].msgs.forEach((m) => { const s = NORM(m.t); let p = 0, ix; while ((ix = s.indexOf(SR.q, p)) !== -1) { n++; p = ix + SR.q.length; } });
+    SR.n = n;
+    SR.i = n - 1;
+    renderMsgs(false);
+    goHit(SR.i);
+  }, 100);
+  function openSearch() {
+    const v = vEl('chat');
+    if (v.classList.contains('searching')) return;
+    v.classList.add('searching');
+    csIn.value = '';
+    SR.q = ''; SR.n = 0; SR.i = -1;
+    updCount();
+    layoutHead(true, true);
+    setTimeout(() => csIn.focus(), 80);
+    tgBack();
+  }
+  function resetSearch() {
+    vEl('chat').classList.remove('searching');
+    csIn.value = '';
+    const had = !!SR.q;
+    SR.q = ''; SR.n = 0; SR.i = -1;
+    return had;
+  }
+  function closeSearch() {
+    const had = resetSearch();
+    csIn.blur();
+    layoutHead(false, true);
+    if (had) renderMsgs(true);
+    tgBack();
+  }
+  csIn.addEventListener('input', runSearch);
+  csIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goHit(SR.i - 1 < 0 ? SR.n - 1 : SR.i - 1); } });
+  $('#sUp').onclick = () => { goHit(SR.i - 1); hapticSel(); };
+  $('#sDn').onclick = () => { goHit(SR.i + 1); hapticSel(); };
+  msgs.addEventListener('click', (e) => { const b = e.target.closest('[data-ice]'); if (b) { msgIn.value = b.dataset.ice; syncSend(); msgIn.focus(); } });
+  /* свайп сообщения вправо — ответ */
+  let sw = null;
+  msgs.addEventListener('pointerdown', (e) => { const m = e.target.closest('.m'); if (m && e.clientX - app.getBoundingClientRect().left > 26) sw = { m, x: e.clientX, y: e.clientY, dx: 0, lock: 0 }; }, { passive: true });
+  msgs.addEventListener('pointermove', (e) => {
+    if (!sw) return;
+    const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+    if (!sw.lock) { if (Math.abs(dy) > 10) { sw = null; return; } if (dx > 10) sw.lock = 1; else return; }
+    sw.dx = Math.max(0, Math.min(90, dx));
+    sw.m.style.transition = 'none';
+    sw.m.style.transform = `translateX(${LG.rubber(sw.dx, 70, 0.9).toFixed(1)}px)`;
+    $('.ri', sw.m).style.opacity = Math.min(1, sw.dx / 55);
+  }, { passive: true });
+  const endSw = () => {
+    if (!sw) return;
+    const { m, dx } = sw;
+    sw = null;
+    m.style.transition = '';
+    m.style.transform = '';
+    $('.ri', m).style.opacity = 0;
+    if (dx > 55) { setReply(+m.dataset.mid); haptic(); }
+  };
+  msgs.addEventListener('pointerup', endSw);
+  msgs.addEventListener('pointercancel', endSw);
+  function setReply(mid) {
+    const m = D.chats[cur].msgs.find((x) => x.id === mid);
+    if (!m) return;
+    replyTo = { t: m.t, me: m.me };
+    $('#replyWho').textContent = m.me ? 'Ответ себе' : 'Ответ ' + byId(cur).name;
+    $('#replyTxt').textContent = m.t;
+    $('#replyBar').classList.add('on');
+    msgIn.focus();
+  }
+  function clearReply() { replyTo = null; $('#replyBar').classList.remove('on'); }
+  $('#replyX').onclick = clearReply;
+  function syncSend() {
+    const has = msgIn.value.trim().length > 0;
+    if (sendBtn.classList.contains('go') !== has) {
+      sendBtn.classList.toggle('go', has);
+      sendBtn.setAttribute('aria-label', has ? 'Отправить' : 'Записать голосовое');
+      sendBtn.title = has ? 'Отправить' : 'Голосовое сообщение';
+    }
+    msgIn.setAttribute('enterkeyhint', FINE ? 'send' : 'enter');
+    msgIn.style.height = 'auto';
+    const sh = msgIn.scrollHeight;
+    if (sh && msgIn.value) msgIn.style.height = Math.min(120, sh) + 'px';
+  }
+  msgIn.addEventListener('input', () => { syncSend(); guardClose(); });
+  msgIn.addEventListener('keydown', (e) => { if (FINE && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  $('#composer').onsubmit = (e) => { e.preventDefault(); send(); };
+  sendBtn.addEventListener('pointerdown', (e) => { if (msgIn.value.trim()) e.preventDefault(); }); // не терять фокус и клавиатуру
+  let sending = false;
+  function send() {
+    unlockAudio();
+    const t = msgIn.value.trim();
+    if (!t) { haptic(); toast('Голосовые сообщения заработают после подключения сервера'); return; }
+    if (sending) return;
+    sending = true;
+    setTimeout(() => (sending = false), 300);
+    const c = D.chats[cur], id = cur;
+    c.msgs.push({ id: Date.now(), me: 1, t: t.slice(0, 2000), at: Date.now(), reply: replyTo || undefined });
+    save();
+    msgIn.value = '';
+    clearReply();
+    syncSend();
+    renderMsgs(true);
+    haptic();
+    guardClose();
+    clearTimeout(c._t);
+    c._t = setTimeout(() => demoReply(id), 1400 + Math.random() * 1200);
+  }
+  const REPL = ['Ха, согласна 😄', 'Звучит классно! Расскажи подробнее', 'А ты чем любишь заниматься по выходным?', 'Давай! Когда тебе удобно?', 'Интересно 🙂', 'Слушай, а какой у тебя любимый фильм?', 'Я как раз об этом думала!'];
+  const chatOpen = (id) => overlay === 'chat' && cur === id;
+  function demoReply(id) {
+    const c = D.chats[id];
+    if (!c || D.blocked.includes(id) || !D.matches[id]) return;
+    c.msgs.forEach((m) => { if (m.me) m.read = 1; });
+    typing = id;
+    if (chatOpen(id)) renderMsgs();
+    setTimeout(() => {
+      typing = null;
+      if (!D.chats[id]) return;
+      const t = REPL[(Math.random() * REPL.length) | 0];
+      c.msgs.push({ id: Date.now(), me: 0, t, at: Date.now() });
+      if (!chatOpen(id)) { c.unread = (c.unread || 0) + 1; badges(); if (view === 'chats' && !overlay) renderChats(); if (S.nMsg) notify(byId(id), t); }
+      else renderMsgs();
+      save();
+    }, 1500);
+  }
+  async function chatActions(anchor) {
+    const p = byId(cur);
+    const o = await openPop(anchor, [{ k: 's', icon: 'search', label: 'Поиск по сообщениям' }, { k: 'p', icon: 'user', label: 'Смотреть профиль' }, { k: 'u', icon: 'user-x', label: 'Удалить пару' }, '-',
+      { k: 'r', icon: 'flag', label: 'Пожаловаться', red: 1 }, { k: 'b', icon: 'ban', label: 'Заблокировать', red: 1 }]);
+    if (o === 's') setTimeout(openSearch, 160);
+    if (o === 'p') profileSheet(p, false);
+    if (o === 'u') confirmSheet('Удалить пару?', `Переписка с ${esc(p.name)} исчезнет у вас обоих.`, 'Удалить', () => { delete D.matches[p.id]; delete D.chats[p.id]; D.hidden.push(p.id); save(); badges(); go('chats'); toast('Пара удалена'); });
+    if (o === 'r') reportSheet(p, null, true);
+    if (o === 'b') { block(p.id); go('chats'); toast(`${p.name} ${fem(p) ? 'заблокирована' : 'заблокирован'}`); }
+  }
 
-/* =========================================================
-   PREMIUM (демо: оплата не подключена)
-   ========================================================= */
-let plan=1;
-function premiumSheet(why){const PL=[['1 неделя','149 ⭐','≈ 21 ⭐ в день'],['1 месяц','399 ⭐','Популярный · экономия 38%'],['3 месяца','899 ⭐','Выгоднее всего · экономия 54%']];
-  const perks=[['eye','Кто вас лайкнул','Все симпатии без размытия'],['undo-2','Вернуть анкету','Если пропустили случайно'],['zap','Больше лайков','Без дневного лимита'],['star','Приоритет в ленте','Вас видят раньше других'],['sliders-horizontal','Расширенные фильтры','Интересы, онлайн и не только']];
-  const head={rewind:'Вернуть анкету можно с Premium',likes:'Посмотрите, кто вас лайкнул'}[why]||`${esc(APP_NAME)} Premium`;
-  openSheet('',`<div class="pmhead"><div class="logo">${ic('crown')}</div><h2>${head}</h2><p>${D.premium?'Подписка активна (тестовый режим)':'Знакомьтесь быстрее и не упускайте симпатии'}</p></div>
-    <div style="margin:12px 0 10px">${perks.map(([i,a,b])=>`<div class="perk"><span class="pi">${ic(i)}</span><span><b>${a}</b><small>${b}</small></span></div>`).join('')}</div>
-    <div id="plans">${PL.map(([a,pr,s],i)=>`<button class="plan glass flat tap${i===plan?' on':''}" data-p="${i}"><span class="grow"><b>${a}</b><small>${s}</small></span><span class="prc">${pr}</span></button>`).join('')}</div>
-    <p class="note" id="payNote" style="margin:10px 4px 0">Оплата — через Telegram Stars внутри Telegram. Подписка продлевается вручную, без автосписаний.</p>`,
-    `<button class="btn pri tap w" id="buy">${D.premium?'Premium уже активен':'Оплатить в Telegram'}</button>`);
-  $('#plans').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;plan=+b.dataset.p;hapticSel();$$('#plans .plan').forEach(x=>x.classList.toggle('on',x===b))};
-  $('#buy').onclick=()=>{if(D.premium){closeSheet();return}hapticNote('warning');
-    $('#payNote').innerHTML='<b style="color:var(--acc-ink)">Оплата пока недоступна.</b> Она откроется внутри Telegram, когда будут подключены бот и сервер счетов. Ничего не списано.'}}
+  /* ---------- свайп от левого края — назад, как в iOS ---------- */
+  let es = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (!overlay || SH.open || popP) return;
+    const ar = app.getBoundingClientRect();
+    if (e.clientX - ar.left > 24) return;
+    es = { x0: e.clientX, y0: e.clientY, t: performance.now(), v: 0, dx: 0, w: ar.width, ov: vEl(overlay), un: vEl(view), lock: false };
+  }, { capture: true, passive: true });
+  document.addEventListener('pointermove', (e) => {
+    if (!es) return;
+    const dx = e.clientX - es.x0, dy = e.clientY - es.y0;
+    if (!es.lock) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { es = null; return; }
+      if (dx < 10) return;
+      es.lock = true;
+      es.un.classList.remove('under');
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    }
+    const t = performance.now(), d = Math.max(0, dx);
+    es.v = (d - es.dx) / Math.max(1, t - es.t);
+    es.t = t;
+    es.dx = d;
+    es.ov.style.transform = `translateX(${d}px)`;
+    es.un.style.transform = `translateX(${(-28 + (d / es.w) * 28).toFixed(2)}%)`;
+    es.un.style.opacity = (0.6 + 0.4 * (d / es.w)).toFixed(3);
+  }, { passive: true });
+  const esUp = () => {
+    if (!es) return;
+    const s = es;
+    es = null;
+    if (!s.lock) return;
+    if (performance.now() - s.t > 90) s.v = 0;
+    if (s.dx > s.w * 0.33 || s.v > 0.45) { haptic(); backAction(); }
+    else {
+      LG.anim(s.ov, [{ transform: s.ov.style.transform }, { transform: 'translateX(0)' }], { duration: 300, easing: PUSH });
+      s.ov.style.transform = '';
+      s.un.style.transform = '';
+      s.un.style.opacity = '';
+      s.un.classList.add('under');
+    }
+  };
+  document.addEventListener('pointerup', esUp);
+  document.addEventListener('pointercancel', esUp);
 
-/* =========================================================
-   ЧАТЫ
-   ========================================================= */
-let cq='';
-function renderChats(){const box=$('#chatsBox');
-  if(!$('#cq',box)){box.innerHTML=`<h1>Чаты</h1><label class="sfield glass strong" style="margin-bottom:12px">${ic('search')}<input id="cq" type="search" placeholder="Поиск по имени и сообщениям" aria-label="Поиск по имени и сообщениям" inputmode="search" enterkeyhint="search" autocomplete="off"></label><div id="clist"></div>`;
-    $('#cq').addEventListener('input',debounce(e=>{cq=NORM(e.target.value.trim());renderChats()},120));
-    $('#clist').addEventListener('click',e=>{const b=e.target.closest('[data-id]');b&&openChat(+b.dataset.id)})}
-  const items=Object.entries(D.chats).filter(([id])=>D.matches[id]&&!D.blocked.includes(+id)&&byId(id)).map(([id,c])=>{const last=c.msgs[c.msgs.length-1];return{p:byId(id),c,last,at:last?last.at:D.matches[id]}})
-    .filter(x=>!cq||NORM(x.p.name).includes(cq)||x.c.msgs.some(m=>NORM(m.t).includes(cq))).sort((a,b)=>b.at-a.at);
-  $('#clist').innerHTML=items.length?`<div class="group glass strong">${items.map(({p,c,last,at})=>`<button class="ci tap" data-id="${p.id}"><img class="av" src="${thumb(p)}" alt="" decoding="async">
-    <span class="grow"><span class="t1"><span>${esc(p.name)}</span><time>${shortT(at)}</time></span>
-    <span class="t2">${last?`<span>${last.me?'Вы: ':''}${esc(last.t)}</span>`:`<span class="new">Новая пара · напишите первым</span>`}${c.unread?`<i class="ub">${c.unread}</i>`:last&&last.me?`<span style="color:${last.read?'var(--acc-ink)':'var(--mute)'}">${ic(last.read?'check-check':'check')}</span>`:''}</span></span></button>`).join('')}</div>`
-    :`<div class="empty" style="padding:50px 20px"><div><div class="big glass">${ic(cq?'search-x':'message-circle')}</div><h2>${cq?'Ничего не найдено':'Пока нет чатов'}</h2><p>${cq?'Попробуйте другое имя или слово':'Взаимные лайки появятся здесь — и можно будет написать'}</p></div></div>`}
+  /* ---------- уведомления внутри приложения (демо) ---------- */
+  let ac = null;
+  function unlockAudio() { if (ac || !S.nSound) return; try { const C = window.AudioContext || window.webkitAudioContext; ac = C ? new C() : null; } catch (e) {} }
+  function chime() {
+    if (!ac) return;
+    try {
+      const t = ac.currentTime;
+      [880, 1320].forEach((f, i) => { const o = ac.createOscillator(), gg = ac.createGain(); o.type = 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0, t + i * 0.09); gg.gain.linearRampToValueAtTime(0.12, t + i * 0.09 + 0.01); gg.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.25); o.connect(gg); gg.connect(ac.destination); o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.3); });
+    } catch (e) {}
+  }
+  let nT;
+  function notify(p, text) {
+    const n = $('#notif');
+    n.innerHTML = `<img src="${thumb(p)}" alt=""><span class="grow"><b>${esc(p.name)}</b><span class="ell">${S.nPreview ? esc(text) : 'Новое сообщение'}</span></span>`;
+    n.onclick = () => { n.classList.remove('on'); closeSheet(); openChat(p.id); };
+    n.classList.add('on');
+    clearTimeout(nT);
+    nT = setTimeout(() => n.classList.remove('on'), 3500);
+    if (S.nSound) chime();
+    if (S.nVibe) hapticNote('success');
+  }
 
-/* =========================================================
-   ДИАЛОГ
-   ========================================================= */
-let cur=null,typing=null;
-const msgs=$('#msgs'),msgIn=$('#msgIn'),sendBtn=$('#sendBtn');
-const chatOpen=id=>cur===id&&overlays.includes('chat');
-function openChat(id){const p=byId(id);if(!p)return;closeSheet();cur=id;
-  const c=D.chats[id]=D.chats[id]||{unread:0,msgs:[]};c.unread=0;saveD();badges();
-  $('#chatWho').innerHTML=`<img src="${thumb(p)}" alt=""><span><b>${esc(p.name)}</b><small>${p.on?'в сети':(fem(p)?'была':'был')+' недавно'}</small></span>`;
-  msgIn.value=store.get('draft:'+id,'');syncSend();
-  closeSearch(true);renderMsgs(true);openOverlay('chat');guardClose()}
-$('#chatWho').addEventListener('click',()=>{const p=byId(cur);p&&profileSheet(p,false)});
+  /* ---------- Профиль ---------- */
+  let draft = null, dirty = false, errs = {};
+  const FL = { name: 'Имя', age: 'Возраст', job: 'Работа или учёба' };
+  function completion(m) { const c = [m.photos.length >= 1, m.photos.length >= 3, !!m.name, !!m.age, !!S.city, !!m.job, m.bio.length >= 20, m.tags.length >= 3]; return Math.round((c.filter(Boolean).length / c.length) * 100); }
+  function renderProfile() {
+    if (!draft) { draft = clone(ME); dirty = false; errs = {}; }
+    const m = draft, box = $('#profileBox'), st = box.scrollTop;
+    box.innerHTML = `<h1>Профиль</h1>
+<div class="phero" id="pHero"></div>
+<div class="group pcomp" id="pComp"></div>
+<h3 id="phH"></h3>
+<div class="photos" id="phs"></div>
+<p class="note">Нажмите на фото, чтобы сделать его главным или переставить.</p>
+<h3>О себе</h3>
+<div class="group form" id="form">
+<label class="field" data-f="name"><span>Имя</span><input name="name" maxlength="30" placeholder="Как вас зовут" autocomplete="given-name" autocapitalize="words" enterkeyhint="next"></label>
+<label class="field" data-f="age"><span>Возраст</span><input name="age" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="От 18 лет" enterkeyhint="next"></label>
+<button class="field fbtn" id="pcity" type="button"><span>Город</span><span class="fv"><span class="ell" id="pcityV"></span>${chev()}</span></button>
+<label class="field" data-f="job"><span>Работа или учёба</span><input name="job" maxlength="50" placeholder="Например, дизайнер" autocapitalize="sentences" enterkeyhint="next"></label>
+<label class="field" data-f="bio"><span>Пару слов о себе · 0/300</span><textarea name="bio" rows="3" maxlength="300" placeholder="Что вы любите, что ищете" autocapitalize="sentences" enterkeyhint="done"></textarea></label>
+</div>
+<h3 id="pIntH"></h3>
+<div id="pInt"></div>
+<p class="note">Анкеты и переписка в этой версии демонстрационные: данные хранятся только на этом устройстве. Сервер, вход через Telegram и оплата подключаются отдельно.</p>`;
+    $$('#form [name]').forEach((el) => { el.value = m[el.name] || ''; });
+    $('#pcityV').textContent = cityName(S.city);
+    applyErrs();
+    renderHero();
+    renderComp();
+    renderPhotos();
+    updIntH();
+    interestsPicker($('#pInt'), { selected: m.tags, limit: MAX_INTERESTS, search: true, pfx: 'p', after: '#profileBox > .note:last-child', onChange: (t) => { m.tags = t; updIntH(); renderComp(); markDirty(); } });
+    $$('#form [name]').forEach((el) => {
+      el.addEventListener('input', () => {
+        let v = el.value;
+        if (el.name === 'age') { v = v.replace(/\D/g, ''); if (v !== el.value) el.value = v; }
+        m[el.name] = v;
+        if (errs[el.name]) { delete errs[el.name]; applyErrs(); }
+        if (el.name === 'bio') updBio();
+        renderHero();
+        renderComp();
+        markDirty();
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || el.tagName === 'TEXTAREA') return;
+        e.preventDefault();
+        const order = ['name', 'age', 'job', 'bio'];
+        const nx = $(`#form [name="${order[order.indexOf(el.name) + 1]}"]`);
+        nx ? nx.focus() : el.blur();
+      });
+    });
+    updBio();
+    $('#pcity').onclick = () => openCity('profile');
+    box.scrollTop = st;
+    syncSave();
+  }
+  function updBio() { const l = $('#form [data-f=bio] > span'); if (l && !errs.bio) l.textContent = 'Пару слов о себе · ' + draft.bio.length + '/300'; }
+  function updIntH() { $('#pIntH').textContent = `Интересы · ${draft.tags.length} из ${MAX_INTERESTS}`; }
+  function applyErrs() {
+    $$('#form .field[data-f]').forEach((f) => {
+      const k = f.dataset.f;
+      f.classList.toggle('err', !!errs[k]);
+      const l = $(':scope > span', f);
+      if (errs[k]) l.textContent = errs[k];
+      else if (k === 'bio') l.textContent = 'Пару слов о себе · ' + (draft ? draft.bio.length : 0) + '/300';
+      else l.textContent = FL[k];
+      const inp = $('[name]', f);
+      if (inp) inp.setAttribute('aria-invalid', errs[k] ? 'true' : 'false');
+    });
+  }
+  function renderHero() {
+    const m = draft;
+    const h = $('#pHero');
+    if (!h) return;
+    const img = m.photos[0];
+    if (!h.firstChild || h.dataset.src !== (img || '')) {
+      h.dataset.src = img || '';
+      h.innerHTML = (img ? `<img src="${img}" alt="Главное фото">` : `<div class="ph0">${ic('user')}</div>`) + `<div class="cap"><h2 class="ell" id="pHn"></h2><p class="ell" id="pHm"></p></div>`;
+    }
+    $('#pHn').textContent = (m.name || 'Ваше имя') + (m.age ? ', ' + m.age : '');
+    $('#pHm').textContent = cityName(S.city) + (m.job ? ' · ' + m.job : '');
+  }
+  function renderComp() {
+    const pc = completion(draft);
+    const el = $('#pComp');
+    if (!el) return;
+    if (!el.firstChild) el.innerHTML = `<div class="comp-st"><b></b><div class="meter" role="progressbar" aria-label="Заполненность профиля" aria-valuemin="0" aria-valuemax="100"><i></i></div><span class="muted"></span></div>`;
+    $('b', el).textContent = pc + '%';
+    $('.meter', el).setAttribute('aria-valuenow', pc);
+    $('.meter i', el).style.transform = `scaleX(${pc / 100})`;
+    $('span.muted', el).textContent = pc < 100 ? 'заполните профиль' : 'готово';
+  }
+  function renderPhotos() {
+    const m = draft;
+    $('#phH').textContent = `Фото · ${m.photos.length} из 6`;
+    $('#phs').innerHTML = m.photos.map((s, i) => `<div class="pt${ME.photos.includes(s) ? '' : ' new'}" data-i="${i}"><button class="pt-b" type="button" data-open="${i}" aria-label="Фото ${i + 1}${i === 0 ? ', главное' : ''}. Действия"><img src="${s}" alt=""></button>${i === 0 ? '<span class="mn glass photo">Главное</span>' : ''}<button class="del cbtn glass photo lgp" type="button" data-del="${i}" aria-label="Удалить фото ${i + 1}" title="Удалить фото">${ic('x')}</button></div>`).join('') +
+      (m.photos.length < 6 ? `<label class="pt add lgp" data-grow="1.04" data-follow="0">${ic('image-plus')}<span>Добавить фото</span><input type="file" accept="image/jpeg,image/png,image/webp,image/heic" multiple hidden id="up" aria-label="Добавить фото"></label>` : '');
+    $('#phs').onclick = (e) => {
+      const d = e.target.closest('[data-del]');
+      if (d) { e.preventDefault(); m.photos.splice(+d.dataset.del, 1); haptic(); photosChanged(); return; }
+      const t = e.target.closest('[data-open]');
+      if (t) photoSheet(+t.dataset.open);
+    };
+    const up = $('#up');
+    if (up) up.onchange = async () => {
+      const fs = Array.from(up.files).slice(0, 6 - m.photos.length);
+      for (const f of fs) {
+        if (!/^image\//.test(f.type)) { toast('Можно загружать только изображения'); continue; }
+        if (f.size > 15e6) { toast('Фото больше 15 МБ'); continue; }
+        try { m.photos.push(await shrink(f)); } catch (err) { toast('Не удалось открыть фото'); }
+      }
+      photosChanged();
+    };
+  }
+  function photosChanged() { renderPhotos(); renderHero(); renderComp(); markDirty(); }
+  function syncSave() { $('#saveBar').classList.toggle('on', dirty); vEl('profile').classList.toggle('dirty', dirty); document.body.classList.toggle('saving', dirty && view === 'profile'); }
+  $('#pSave').onclick = () => saveProfile();
+  $('#pCancel').onclick = () => { draft = null; dirty = false; renderProfile(); guardClose(); haptic(); };
+  function markDirty() { TABKEY.profile = null; if (!dirty) { dirty = true; syncSave(); } guardClose(); }
+  function saveProfile() {
+    const m = draft;
+    errs = {};
+    if (m.name.trim().length < 2) errs.name = 'Имя: минимум 2 буквы';
+    const a = +m.age;
+    if (!a || a < 18 || a > 99) errs.age = 'Возраст: от 18 до 99';
+    if (m.bio.length > 300) errs.bio = 'Не больше 300 символов';
+    if (Object.keys(errs).length) { applyErrs(); toast('Проверьте выделенные поля'); hapticNote('error'); return; }
+    if (!m.photos.length) { toast('Добавьте хотя бы одно фото'); hapticNote('error'); return; }
+    m.name = m.name.trim();
+    ME = clone(m);
+    if (store.set('me', ME)) toast('Профиль сохранён'); else toast('Сохранено до перезагрузки: на устройстве мало места');
+    $$('#form [name]').forEach((el) => el.blur());
+    draft = null;
+    dirty = false;
+    renderProfile();
+    haptic('medium');
+    guardClose();
+    renderFeed(true);
+  }
+  function shrink(file) {
+    return new Promise((res, rej) => {
+      const u = URL.createObjectURL(file), im = new Image();
+      im.onload = () => { const k = Math.min(1, 900 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = (im.width * k) | 0; c.height = (im.height * k) | 0; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', 0.82)); };
+      im.onerror = rej;
+      im.src = u;
+    });
+  }
+  function photoSheet(i) {
+    const m = draft, n = m.photos.length;
+    openSheet('Фото ' + (i + 1), `<div class="hero"><img src="${m.photos[i]}" alt=""></div><div class="group gap">
+${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span class="grow">Сделать главным</span></button>` : ''}${i ? `<button class="row opt" type="button" data-o="l">${ic('chevron-left')}<span class="grow">Переместить левее</span></button>` : ''}${i < n - 1 ? `<button class="row opt" type="button" data-o="r">${ic('chevron-right')}<span class="grow">Переместить правее</span></button>` : ''}
+<button class="row opt red" type="button" data-o="d">${ic('trash-2')}<span class="grow">Удалить</span></button></div>`);
+    $('.sh-b', sheet).onclick = (e) => {
+      const b = e.target.closest('[data-o]');
+      if (!b) return;
+      const o = b.dataset.o, A = m.photos;
+      if (o === 'main') A.unshift(A.splice(i, 1)[0]);
+      if (o === 'l') [A[i - 1], A[i]] = [A[i], A[i - 1]];
+      if (o === 'r') [A[i + 1], A[i]] = [A[i], A[i + 1]];
+      if (o === 'd') A.splice(i, 1);
+      haptic();
+      closeSheet();
+      photosChanged();
+    };
+  }
 
-/* поиск по сообщениям: с первой буквы, без учёта регистра, «е» = «ё» */
-const SR={q:'',n:0,i:-1};let hitK=0;
-function hlText(t){if(!SR.q)return esc(t);const n=NORM(t),L=SR.q.length;let out='',pos=0,ix;
-  while((ix=n.indexOf(SR.q,pos))>-1){out+=esc(t.slice(pos,ix))+`<mark class="hl${hitK===SR.i?' cur':''}" data-k="${hitK}">${esc(t.slice(ix,ix+L))}</mark>`;hitK++;pos=ix+L}
-  return out+esc(t.slice(pos))}
-function renderMsgs(jump){const p=byId(cur),c=D.chats[cur];if(!p||!c)return;let h='',lastDay='';hitK=0;
-  if(!c.msgs.length)h=`<div class="cempty"><img src="${thumb(p)}" alt=""><h2 style="margin:0 0 6px;font-size:22px">У вас пара: ${esc(p.name)}</h2><p class="muted" style="margin:0">${new Date(D.matches[cur]||Date.now()).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})}. Начните с чего-нибудь из ${fem(p)?'её':'его'} профиля:</p>
-    <div class="chips">${[`Привет, ${shortName(p)}! 👋`,`${p.tags[0]} — это давно?`,'Как проходит день?'].map(s=>`<button class="chip glass flat tap" data-ice="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
-  c.msgs.forEach(m=>{const dl=dayLbl(m.at);if(dl!==lastDay){h+=`<div class="day glass">${dl}</div>`;lastDay=dl}
-    h+=`<div class="m ${m.me?'out':'in'}${m._new?' new':''}" data-mid="${m.id}"><span class="tx">${hlText(m.t)}</span><span class="tm">${hm(m.at)}${m.me?(m.read?' ✓✓':' ✓'):''}</span></div>`;delete m._new});
-  if(typing===cur)h+='<div class="typing" aria-label="печатает"><i></i><i></i><i></i></div>';
-  const nearBottom=msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight<120;msgs.innerHTML=h;
-  if(SR.q){SR.n=hitK;updCount()}else if(jump||nearBottom)msgs.scrollTop=msgs.scrollHeight}
-function updCount(){$('#sCount').textContent=!SR.q?'Введите слово для поиска':SR.n?`${SR.i+1} из ${SR.n}`:'Ничего не найдено';
-  $('#sUp').disabled=!SR.n||SR.i<=0;$('#sDn').disabled=!SR.n||SR.i>=SR.n-1}
-function goHit(i,smooth=true){if(!SR.n)return;SR.i=clamp(i,0,SR.n-1);
-  $$('mark.cur',msgs).forEach(m=>m.classList.remove('cur'));const el=$(`mark[data-k="${SR.i}"]`,msgs);updCount();if(!el)return;el.classList.add('cur');
-  const r=el.getBoundingClientRect(),br=msgs.getBoundingClientRect();
-  msgs.scrollBy({top:r.top-br.top-br.height/2+r.height/2,behavior:smooth&&!RM()?'smooth':'auto'})}
-function runSearch(){SR.q=NORM($('#csIn').value.trim());SR.i=-1;
-  if(!SR.q){SR.n=0;renderMsgs(true);updCount();return}
-  let n=0;D.chats[cur].msgs.forEach(m=>{const s=NORM(m.t);let p=0,ix;while((ix=s.indexOf(SR.q,p))>-1){n++;p=ix+SR.q.length}});
-  SR.n=n;SR.i=n-1;renderMsgs(false);updCount();goHit(SR.i,false)} // первое совпадение — самое новое, ↑ — к более старым
-function openSearch(){$('#v-chat').classList.add('searching');$('#csIn').value='';SR.q='';SR.n=0;SR.i=-1;updCount();setTimeout(()=>$('#csIn').focus(),40);tgBack()}
-function closeSearch(silent){const v=$('#v-chat'),was=v.classList.contains('searching');v.classList.remove('searching');const had=!!SR.q;
-  SR.q='';SR.n=0;SR.i=-1;$('#csIn').value='';if(was)$('#csIn').blur();if(!silent&&had)renderMsgs(true);tgBack()}
-$('#chatSearch').addEventListener('click',openSearch);
-$('#csClose').addEventListener('click',()=>closeSearch());
-$('#csIn').addEventListener('input',runSearch);
-$('#csIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();goHit(SR.i-1<0?SR.n-1:SR.i-1)}});
-$('#sUp').addEventListener('click',()=>{goHit(SR.i-1);hapticSel()});
-$('#sDn').addEventListener('click',()=>{goHit(SR.i+1);hapticSel()});
+  /* ---------- Выбор города: список частями, поиск по названию, прозвищу и региону ---------- */
+  let cityQ = '', cityTok = 0;
+  const cityList = $('#cityList'), cityIn = $('#cityIn');
+  function renderCities() {
+    const tok = ++cityTok;
+    const qq = cityQ;
+    const list = qq ? CITIES.filter((c) => c.k.includes(qq) || c.kn.includes(qq) || c.kr.includes(qq)) : CITIES;
+    if (!list.length) {
+      cityList.innerHTML = `<div class="cempty"><div class="ico-big glass">${ic('map-pin')}</div><h2>Ничего не найдено</h2><p class="muted">В списке только города России. Проверьте название или попробуйте сокращение — например, «Питер» или «ЕКБ».</p></div>`;
+      return;
+    }
+    const big = list.filter((c) => c.pop >= 1e6).sort((a, b) => b.pop - a.pop);
+    const rest = list.filter((c) => c.pop < 1e6).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+    const row = (c) => `<button class="crow" type="button" data-id="${c.id}" role="option" aria-selected="${c.id === +S.city}"><span class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${esc(c.reg)}</small></span>${c.id === +S.city ? ic('check', 'ok') : ''}</button>`;
+    const parts = [];
+    if (big.length) { parts.push(`<div class="csec">Крупные города</div>`); big.forEach((c) => parts.push(row(c))); }
+    if (rest.length) {
+      if (qq) { parts.push(`<div class="csec">Все города · ${rest.length}</div>`); rest.forEach((c) => parts.push(row(c))); }
+      else { let L = ''; rest.forEach((c) => { const l = c.name[0].toUpperCase(); if (l !== L) { L = l; parts.push(`<div class="csec">${l}</div>`); } parts.push(row(c)); }); }
+    }
+    // первые строки сразу, остальное — порциями в свободное время
+    cityList.innerHTML = parts.slice(0, 70).join('');
+    let i = 70;
+    const more = () => {
+      if (tok !== cityTok || i >= parts.length) return;
+      cityList.insertAdjacentHTML('beforeend', parts.slice(i, i + 160).join(''));
+      i += 160;
+      idle(more);
+    };
+    idle(more);
+  }
+  function openCity(from) { cityFrom = from; cityQ = ''; cityIn.value = ''; renderCities(); cityList.scrollTop = 0; go('city'); }
+  cityIn.addEventListener('input', debounce(() => { cityQ = NORM(cityIn.value.trim()); renderCities(); cityList.scrollTop = 0; }, 140));
+  cityList.onclick = (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    S.city = +b.dataset.id;
+    saveSettings();
+    haptic();
+    cityIn.blur();
+    go(cityFrom);
+    renderFeed(true);
+    if (cityFrom === 'profile') { $('#pcityV') && ($('#pcityV').textContent = cityName(S.city)); if (draft) { renderHero(); renderComp(); } }
+    if (cityFrom === 'settings') renderSettings();
+    toast('Город: ' + cityName(S.city));
+  };
+  $('#cityBack').onclick = () => backAction();
 
-/* отправка */
-function syncSend(){const has=!!msgIn.value.trim();sendBtn.classList.toggle('go',has);sendBtn.setAttribute('aria-label',has?'Отправить':'Записать голосовое');
-  msgIn.style.height='auto';if(msgIn.value)msgIn.style.height=Math.min(130,msgIn.scrollHeight)+'px'}
-msgIn.setAttribute('enterkeyhint',FINE?'send':'enter');
-msgIn.addEventListener('input',()=>{syncSend();if(cur)store.set('draft:'+cur,msgIn.value);guardClose()});
-msgIn.addEventListener('keydown',e=>{if(FINE&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
-msgIn.addEventListener('focus',()=>setTimeout(()=>msgs.scrollTop=msgs.scrollHeight,280));
-$('#composer').addEventListener('submit',e=>{e.preventDefault();send()});
-sendBtn.addEventListener('pointerdown',e=>{if(msgIn.value.trim())e.preventDefault()}); // клавиатура не закрывается
-msgs.addEventListener('click',e=>{const b=e.target.closest('[data-ice]');if(b){msgIn.value=b.dataset.ice;syncSend();msgIn.focus()}});
-let sending=false;
-function send(){unlockAudio();const t=msgIn.value.trim();if(!t){toast('Голосовые сообщения заработают после подключения сервера');return}
-  if(sending)return;sending=true;setTimeout(()=>sending=false,300);
-  const c=D.chats[cur],id=cur;c.msgs.push({id:(c.msgs.at(-1)?.id||0)+1,me:1,t:t.slice(0,2000),at:Date.now(),read:0,_new:1});saveD();
-  msgIn.value='';store.del('draft:'+id);syncSend();renderMsgs(true);haptic();guardClose();
-  clearTimeout(c._t);c._t=setTimeout(()=>demoReply(id),1200+Math.random()*1200)}
-const REPL=['Ха, согласна 😄','Звучит классно! Расскажи подробнее','А ты чем любишь заниматься по выходным?','Давай! Когда тебе удобно?','Интересно 🙂','Слушай, а какой у тебя любимый фильм?','Ёлки, я как раз об этом думала!'];
-function demoReply(id){const c=D.chats[id];if(!c||D.blocked.includes(id)||!D.matches[id])return;c.msgs.forEach(m=>{if(m.me)m.read=1});typing=id;if(chatOpen(id))renderMsgs();
-  setTimeout(()=>{typing=null;if(!D.chats[id])return;const t=REPL[Math.random()*REPL.length|0];c.msgs.push({id:(c.msgs.at(-1)?.id||0)+1,me:0,t,at:Date.now(),_new:1});
-    if(!chatOpen(id)){c.unread=(c.unread||0)+1;badges();if(tab==='chats')renderChats();const p=byId(id);if(S.nMsg)notify(p,p.name,S.nPreview?t:'Новое сообщение',()=>openChat(id))}
-    else renderMsgs();saveD()},1500)}
-$('#chatMore').addEventListener('click',async e=>{const p=byId(cur);if(!p)return;
-  const o=await openPop(e.currentTarget,[{k:'s',icon:'search',label:'Поиск по сообщениям'},{k:'p',icon:'user',label:'Смотреть профиль'},{k:'u',icon:'user-x',label:'Удалить пару'},'-',
-    {k:'r',icon:'flag',label:'Пожаловаться',red:1},{k:'b',icon:'ban',label:'Заблокировать',red:1}]);
-  if(o==='s')setTimeout(openSearch,120);
-  if(o==='p')profileSheet(p,false);
-  if(o==='u')confirmSheet('Удалить пару?',`Переписка с ${esc(p.name)} исчезнет у вас обоих.`,'Удалить',()=>{delete D.matches[p.id];delete D.chats[p.id];D.hidden.push(p.id);saveD();badges();closeOverlay();toast('Пара удалена')});
-  if(o==='r')reportSheet(p,null,true);
-  if(o==='b'){block(p.id);closeOverlay();toast(`${p.name} ${fem(p)?'заблокирована':'заблокирован'}`)}});
+  /* ---------- Настройки ---------- */
+  const canFull = () => MOBILE_TG && tgv('8.0') && typeof TG.requestFullscreen === 'function';
+  function renderSettings() {
+    const box = $('#setBox'), st = box.scrollTop;
+    const sw = (key, label, sub, o = {}) => `<div class="row${o.hidden ? ' hide' : ''}"${o.id ? ` id="${o.id}"` : ''}><span class="grow" id="l-${key}">${label}${sub ? `<small>${sub}</small>` : ''}</span><span class="swh" data-s="${key}" aria-labelledby="l-${key}"></span></div>`;
+    const navr = (id, label, val, o = {}) => `<button class="row${o.red ? ' red' : ''}" type="button" id="${id}">${o.icon ? ic(o.icon, o.ic || '') : ''}<span class="grow">${label}</span>${val != null ? `<span class="val ell">${val}</span>` : ''}${o.red ? '' : chev()}</button>`;
+    box.innerHTML = `<h1>Настройки</h1>
+<h3>Оформление</h3>
+<div class="group">
+  ${sw('thSys', 'Как в системе', 'Тема ' + (TG ? 'Telegram' : 'устройства'))}
+  ${sw('thDark', 'Тёмная тема', '', { hidden: S.theme === 'system', id: 'thDarkRow' })}
+  <div class="segrow"><span>Размер шрифта в чате</span><div id="sgFont"></div></div>
+  <div class="segrow"><span>Эффект стекла</span><div id="sgGlass"></div></div>
+  ${sw('rt', 'Уменьшить прозрачность', 'Сплошной фон вместо стекла — быстрее на слабых устройствах')}
+  ${sw('contrast', 'Повысить контраст', 'Чёткие края у стекла и более тёмный текст')}
+</div>
+<h3>Поведение</h3>
+<div class="group">
+  ${sw('haptic', 'Виброотклик', 'Лёгкая вибрация при нажатиях')}
+  ${sw('motion', 'Уменьшить анимации', 'Также учитывается системная настройка')}
+  ${sw('full', 'Полноэкранный режим', canFull() ? 'Без шапки Telegram на телефоне' : 'Доступно в Telegram на телефоне')}
+</div>
+<h3>Уведомления</h3>
+<div class="group">
+  ${sw('nMsg', 'Новые сообщения')}
+  ${sw('nMatch', 'Новые пары')}
+  ${sw('nSound', 'Звук')}
+  ${sw('nVibe', 'Вибрация')}
+  ${sw('nPreview', 'Предпросмотр текста', 'Показывать текст сообщения в уведомлении')}
+</div>
+<h3>Аккаунт</h3>
+<div class="group">
+  ${navr('pm', `${APP_NAME} Premium`, D.premium ? 'активен' : 'не подключён', { icon: 'crown', ic: 'acc-t' })}
+  ${sw('tp', 'Тестовый Premium', 'Для проверки функций, без оплаты')}
+  ${['missed', 'unknown'].includes(homeSt) ? navr('hs', 'Добавить на главный экран', null, { icon: 'smartphone', ic: 'acc-t' }) : homeSt === 'added' ? `<div class="row">${ic('check', 'ok')}<span class="grow">Ярлык на главном экране</span></div>` : ''}
+  ${navr('bl', 'Заблокированные', D.blocked.length, { icon: 'ban' })}
+</div>
+<h3>Данные</h3>
+<div class="group">
+  ${navr('cityRow', 'Город', esc(cityName(S.city)))}
+  ${navr('clr', 'Очистить кэш и локальные данные', null, { red: 1 })}
+  ${navr('rst', 'Сбросить все настройки', null, { red: 1 })}
+</div>
+<h3>О приложении</h3>
+<div class="group">
+  <div class="row"><span class="grow">Версия</span><span class="val">${APP_VERSION} · демо</span></div>
+  ${navr('sup', 'Поддержка', SUPPORT_URL ? 'написать' : 'не настроена')}
+</div>
+<p class="note">Настройки сохраняются ${TG && tgv('6.9') ? 'в облаке Telegram и на устройстве' : 'на этом устройстве'}. Список городов — открытая база hflabs/city (население — оценка конца 2010-х).</p>`;
+    box.scrollTop = st;
+    const val = { thSys: S.theme === 'system', thDark: effDark(), tp: D.premium };
+    const SW = {};
+    $$('.swh', box).forEach((h) => {
+      const k = h.dataset.s;
+      SW[k] = new LG.GlassSwitch(h, { checked: k in val ? val[k] : !!S[k], onChange: (v) => onSw(k, v) });
+    });
+    if (!canFull()) SW.full.disabled = true;
+    function onSw(k, v) {
+      if (k === 'thSys') {
+        S.theme = v ? 'system' : effDark() ? 'dark' : 'light';
+        saveSettings();
+        applySettings(true);
+        $('#thDarkRow').classList.toggle('hide', v);
+        SW.thDark.setChecked(effDark());
+        return;
+      }
+      if (k === 'thDark') { S.theme = v ? 'dark' : 'light'; saveSettings(); applySettings(true); return; }
+      if (k === 'tp') { D.premium = v; save(); toast(v ? 'Тестовый Premium включён' : 'Тестовый Premium выключен'); const pv = $('#pm .val'); if (pv) pv.textContent = v ? 'активен' : 'не подключён'; TABKEY.likes = null; return; }
+      S[k] = v;
+      saveSettings();
+      if (['rt', 'motion', 'contrast'].includes(k)) applySettings(false);
+      if (k === 'nSound' && v) unlockAudio();
+      if (k === 'full' && canFull()) { try { v ? TG.requestFullscreen() : TG.exitFullscreen(); } catch (e) {} }
+    }
+    new LG.GlassSeg($('#sgFont'), { label: 'Размер шрифта в чате', items: [{ k: 's', html: '<span class="fa fa-s">A</span>', label: 'Маленький' }, { k: 'm', html: '<span class="fa fa-m">A</span>', label: 'Средний' }, { k: 'l', html: '<span class="fa fa-l">A</span>', label: 'Крупный' }], value: S.font, onChange: (k) => { S.font = k; saveSettings(); applySettings(false); } });
+    new LG.GlassSeg($('#sgGlass'), { label: 'Эффект стекла', items: [{ k: 'low', html: 'Слабый' }, { k: 'mid', html: 'Средний' }, { k: 'high', html: 'Сильный' }], value: S.glass, onChange: (k) => { S.glass = k; saveSettings(); applySettings(false); } });
+    $('#pm').onclick = () => premiumSheet();
+    const hs = $('#hs');
+    if (hs) hs.onclick = () => { try { TG.addToHomeScreen(); } catch (e) { toast('Ваша версия Telegram не поддерживает ярлыки'); } };
+    $('#bl').onclick = blockedSheet;
+    $('#cityRow').onclick = () => openCity('settings');
+    $('#clr').onclick = () => confirmSheet('Очистить данные?', 'Лайки, пары, переписка, фильтры, профиль и кэш изображений будут удалены с этого устройства. Настройки останутся.', 'Очистить', clearData);
+    $('#rst').onclick = () => confirmSheet('Сбросить настройки?', 'Тема, стекло, шрифт, уведомления и город вернутся к значениям по умолчанию.', 'Сбросить', resetSettings);
+    $('#sup').onclick = () => {
+      if (!SUPPORT_URL) { toast('Ссылка поддержки ещё не настроена'); return; }
+      try { if (TG && /^https:\/\/t\.me\//.test(SUPPORT_URL)) TG.openTelegramLink(SUPPORT_URL); else if (TG) TG.openLink(SUPPORT_URL); else window.open(SUPPORT_URL, '_blank', 'noopener'); } catch (e) { toast('Не удалось открыть ссылку'); }
+    };
+  }
+  function clearData() {
+    ['data', 'filters', 'me'].forEach((k) => store.del(k));
+    RAS.forEach((u) => { if (String(u).startsWith('blob:')) URL.revokeObjectURL(u); });
+    RAS.clear();
+    P.forEach((p) => (p._ph = null));
+    D = seed(); F = { ...DEF_F }; ME = DEF_ME(); draft = null; dirty = false;
+    DV++;
+    syncSave(); resetSearch(); cur = null; msgIn.value = '';
+    renderFeed(); badges(); renderSettings(); guardClose();
+    toast('Локальные данные очищены');
+  }
+  function resetSettings() {
+    const wasFull = S.full;
+    S = { ...DEF_S };
+    saveSettings();
+    applySettings(true);
+    renderSettings();
+    renderFeed(true);
+    syncSend();
+    if (!wasFull && canFull()) { try { TG.requestFullscreen(); } catch (e) {} }
+    toast('Настройки сброшены');
+  }
+  function blockedSheet() {
+    const L = D.blocked.map(byId).filter(Boolean);
+    openSheet('Заблокированные', L.length ? `<div class="group">${L.map((p) => `<div class="row"><img class="av sm" src="${thumb(p)}" alt=""><span class="grow ell">${esc(p.name)}</span><button class="btn sec sm lgp" type="button" data-u="${p.id}">Разблокировать</button></div>`).join('')}</div>` : '<p class="muted lead">Здесь никого нет.</p>');
+    $('.sh-b', sheet).onclick = (e) => { const b = e.target.closest('[data-u]'); if (!b) return; D.blocked = D.blocked.filter((x) => x !== +b.dataset.u); save(); closeSheet(); renderSettings(); renderFeed(true); badges(); haptic(); };
+  }
+  const RENDER = { likes: renderLikes, chats: renderChats, profile: renderProfile, settings: renderSettings };
 
-/* =========================================================
-   ВЫБОР ГОРОДА: только cities.js, поиск по названию, прозвищу и региону;
-   длинный список рендерится частями
-   ========================================================= */
-let cityQ='',cityDone=null,cityTok=0;
-const BIG=CITIES.filter(c=>c.pop>=1e6).sort((a,b)=>b.pop-a.pop);
-const REST=CITIES.filter(c=>c.pop<1e6).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
-function cityRow(c,q){const sel=c.id===+S.city;let name=esc(c.name);
-  if(q){const ix=c.k.indexOf(q);if(ix>-1)name=esc(c.name.slice(0,ix))+`<mark class="hl">${esc(c.name.slice(ix,ix+q.length))}</mark>`+esc(c.name.slice(ix+q.length))}
-  return`<button class="crow tap${sel?' sel':''}" role="option" aria-selected="${sel}" data-city="${c.id}"><span class="grow"><b>${name}</b><small>${esc(c.reg)}</small></span>${sel?ic('check','class="i ck"'):''}</button>`}
-function scoreCity(c,q){if(c.k.startsWith(q))return 0;if(c.k.split(/[\s-]/).some(w=>w.startsWith(q)))return 1;
-  if(c.kn&&c.kn.split(/,\s*/).some(w=>w.startsWith(q)))return 2;if(c.k.includes(q))return 3;if(c.kn&&c.kn.includes(q))return 4;if(c.kr.split(/[\s()-]/).some(w=>w.startsWith(q)))return 5;return -1}
-function renderCities(){const box=$('#cityList'),q=cityQ,tok=++cityTok;
-  if(q){const R=[];for(const c of CITIES){const s=scoreCity(c,q);if(s>-1)R.push([s,c])}R.sort((a,b)=>a[0]-b[0]||b[1].pop-a[1].pop);
-    box.innerHTML=R.length?`<div class="csec">Найдено: ${R.length} ${plural(R.length,'город','города','городов')}</div><div class="cgroup glass strong">${R.slice(0,200).map(([,c])=>cityRow(c,q)).join('')}</div>`
-      :`<div class="empty" style="padding:50px 20px"><div><div class="big glass">${ic('map-pin')}</div><h2>Ничего не найдено</h2><p>В списке только города России. Проверьте название или попробуйте сокращение — например, «Питер» или «ЕКБ».</p></div></div>`;return}
-  const groups=[];let L='',buf=[];REST.forEach(c=>{const l=c.name[0].toUpperCase();if(l!==L){if(buf.length)groups.push([L,buf]);L=l;buf=[]}buf.push(c)});if(buf.length)groups.push([L,buf]);
-  const sec=([l,cs])=>`<div class="csec">${esc(l)}</div><div class="cgroup glass strong">${cs.map(c=>cityRow(c)).join('')}</div>`;
-  box.innerHTML=`<div class="csec">Крупные города</div><div class="cgroup glass strong">${BIG.map(c=>cityRow(c)).join('')}</div>`+groups.slice(0,3).map(sec).join('');
-  let i=3;const more=()=>{if(tok!==cityTok||i>=groups.length)return;box.insertAdjacentHTML('beforeend',groups.slice(i,i+4).map(sec).join(''));i+=4;idle(more)};idle(more)}
-function openCity(done){cityDone=done||null;cityQ='';$('#cityIn').value='';$('#cityClr').hidden=true;renderCities();$('#cityList').scrollTop=0;openOverlay('city')}
-$('#cityIn').addEventListener('input',debounce(e=>{cityQ=NORM($('#cityIn').value.trim());$('#cityClr').hidden=!$('#cityIn').value;renderCities();$('#cityList').scrollTop=0},120));
-$('#cityIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#cityIn').blur()}}); // произвольный город не принимается
-$('#cityClr').addEventListener('click',()=>{$('#cityIn').value='';cityQ='';$('#cityClr').hidden=true;renderCities();$('#cityIn').focus()});
-$('#cityList').addEventListener('click',e=>{const b=e.target.closest('[data-city]');if(!b)return;const c=CMAP.get(+b.dataset.city);if(!c)return;
-  S.city=c.id;saveSettings();haptic();$$('.crow.sel',$('#cityList')).forEach(x=>{x.classList.remove('sel');x.querySelector('.ck')?.remove()});b.classList.add('sel');
-  setTimeout(()=>{closeOverlay();toast('Город: '+c.name);renderFeed(true);cityDone?cityDone():RENDER[tab]()},RM()?0:160)});
+  /* ---------- Telegram: кнопка «Назад», безопасные зоны, подтверждение закрытия ---------- */
+  const isOpen = () => !!popP || SH.open || match.classList.contains('on') || !!overlay;
+  function tgBack() { if (!TG || !tgv('6.1') || !TG.BackButton) return; try { isOpen() ? TG.BackButton.show() : TG.BackButton.hide(); } catch (e) {} }
+  function backAction() {
+    if (closePop()) return true;
+    if (SH.open) { closeSheet(); return true; }
+    if (match.classList.contains('on')) { closeMatch(); return true; }
+    if (overlay === 'chat' && vEl('chat').classList.contains('searching')) { closeSearch(); return true; }
+    if (overlay === 'chat') { msgIn.blur(); go(view); if (view === 'chats') renderChats(); return true; }
+    if (overlay === 'city') { cityIn.blur(); go(cityFrom); return true; }
+    return false;
+  }
+  function guardClose() {
+    if (!TG || !tgv('6.2')) return;
+    const need = !!(msgIn.value.trim() || dirty);
+    try { need ? TG.enableClosingConfirmation() : TG.disableClosingConfirmation(); } catch (e) {}
+  }
+  function safeArea() {
+    if (!TG) return;
+    const s = TG.safeAreaInset || {}, c = TG.contentSafeAreaInset || {}, r = root.style;
+    r.setProperty('--tg-sa-top', (s.top || 0) + (c.top || 0) + 'px');
+    r.setProperty('--tg-sa-bottom', (s.bottom || 0) + (c.bottom || 0) + 'px');
+    r.setProperty('--tg-sa-left', (s.left || 0) + (c.left || 0) + 'px');
+    r.setProperty('--tg-sa-right', (s.right || 0) + (c.right || 0) + 'px');
+  }
+  (function initTG() {
+    if (!TG) return;
+    try {
+      paintTG();
+      safeArea();
+      TG.BackButton && TG.BackButton.onClick(backAction);
+      TG.onEvent('themeChanged', () => { if (S.theme === 'system') applySettings(true); });
+      ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged'].forEach((ev) => TG.onEvent(ev, () => { safeArea(); requestAnimationFrame(() => layoutHead(vEl('chat').classList.contains('searching'), false)); }));
+      TG.onEvent('fullscreenFailed', () => { try { TG.expand(); } catch (e) {} });
+      TG.onEvent('viewportChanged', (e) => { if (!e || e.isStateStable !== false) kbFit(); });
+      TG.onEvent('activated', () => badges());
+      if (tgv('7.0') && TG.SettingsButton) { TG.SettingsButton.show(); TG.SettingsButton.onClick(() => { closeSheet(); if (overlay) hideOverlay('settings'); go('settings'); }); }
+      const u = TG.initDataUnsafe && TG.initDataUnsafe.user;
+      if (u && !ME.name && !store.get('me', null)) ME.name = u.first_name || '';
+      // настройки из облака Telegram: если отличаются от локальных — применяем
+      if (tgv('6.9') && TG.CloudStorage) TG.CloudStorage.getItem('settings', (err, v) => {
+        if (err || !v) return;
+        try {
+          const c = { ...DEF_S, ...JSON.parse(v) };
+          if (JSON.stringify(c) !== JSON.stringify(S)) { S = c; if (!CMAP.has(+S.city)) S.city = DEF_S.city; store.set('settings', S); SV++; applySettings(false); renderFeed(true); if (view === 'settings') renderSettings(); }
+        } catch (e) {}
+      });
+      if (tgv('8.0') && TG.checkHomeScreenStatus) {
+        TG.checkHomeScreenStatus((st) => { homeSt = st; if (view === 'settings') renderSettings(); });
+        TG.onEvent('homeScreenAdded', () => { homeSt = 'added'; toast(`Ярлык ${APP_NAME} добавлен на главный экран`); if (view === 'settings') renderSettings(); });
+      }
+    } catch (e) { console.warn('TG init', e); }
+  })();
 
-/* =========================================================
-   ПРОФИЛЬ: ввод не перерисовывает форму
-   ========================================================= */
-let draft=null,dirty=false;
-const completion=m=>{const c=[m.photos.length>=1,m.photos.length>=3,!!m.name,!!m.age,!!S.city,!!m.job,m.bio.length>=20,m.tags.length>=3];return Math.round(c.filter(Boolean).length/c.length*100)};
-function heroHTML(m){return`${m.photos[0]?`<img src="${m.photos[0]}" alt="Главное фото">`:`<div class="ph0">${ic('user','style="width:60px;height:60px"')}</div>`}
-  <div class="cap glass photo"><h2>${esc(m.name||'Ваше имя')}${m.age?', '+esc(m.age):''}</h2><p>${ic('map-pin')}<span>${esc(cityName(S.city))}${m.job?' · '+esc(m.job):''}</span></p></div>`}
-function photosHTML(m){return m.photos.map((s,i)=>`<div class="pt tap" data-i="${i}" role="button" aria-label="Фото ${i+1}${i?'':' (главное)'}"><img src="${s}" alt="" decoding="async">${i===0?'<span class="mn glass photo">Главное</span>':''}<button class="del glass photo" data-del="${i}" aria-label="Удалить фото">${ic('x')}</button></div>`).join('')
-  +(m.photos.length<6?`<label class="pt add tap" aria-label="Добавить фото">${ic('image-plus')}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" multiple hidden id="up"></label>`:'')}
-function syncStats(){const m=draft,pc=completion(m);
-  $('#pHero').innerHTML=heroHTML(m);$('#pPc').textContent=pc+'%';$('#pMeter').style.transform=`scaleX(${pc/100})`;$('#pPcT').textContent=pc<100?'заполните профиль':'готово';
-  $('#pPhT').textContent=`Фото · ${m.photos.length} из 6`;$('#pTagT').textContent=`Интересы · ${m.tags.length} из ${MAX_INTERESTS}`}
-function renderProfile(){if(!draft){draft=JSON.parse(JSON.stringify(ME));dirty=false}
-  const m=draft,box=$('#profileBox'),st=box.scrollTop;
-  box.innerHTML=`<h1>Профиль</h1><div class="hero" id="pHero"></div>
-  <div class="comp-st glass strong"><b id="pPc" style="white-space:nowrap"></b><div class="meter"><i id="pMeter"></i></div><span class="muted" id="pPcT" style="font-size:13px;white-space:nowrap"></span></div>
-  <h3 id="pPhT"></h3><div class="photos" id="phs">${photosHTML(m)}</div>
-  <p class="note">Нажмите на фото, чтобы сделать его главным или переставить.</p>
-  <h3>О себе</h3>
-  <div class="group glass strong" id="pform">
-    <label class="field" data-f="name"><span>Имя</span><input name="name" value="${esc(m.name)}" maxlength="30" placeholder="Как вас зовут" autocomplete="given-name" enterkeyhint="next"></label>
-    <label class="field" data-f="age"><span>Возраст</span><input name="age" value="${esc(m.age)}" inputmode="numeric" pattern="[0-9]*" maxlength="2" placeholder="От 18 лет" enterkeyhint="next"></label>
-    <button class="field tap" id="pcity" type="button" style="--ps:.99"><span>Город</span><span class="fv"><span>${esc(cityName(S.city))}</span>${ic('chevron-right')}</span></button>
-    <label class="field" data-f="job"><span>Работа или учёба</span><input name="job" value="${esc(m.job)}" maxlength="50" placeholder="Например, дизайнер" enterkeyhint="next"></label>
-    <label class="field" data-f="bio"><span>Пару слов о себе · ${m.bio.length}/300</span><textarea name="bio" rows="3" maxlength="300" placeholder="Что вы любите, что ищете" enterkeyhint="done">${esc(m.bio)}</textarea></label>
-  </div>
-  <h3 id="pTagT"></h3><div id="pTags"></div>
-  <p class="note">Анкеты и переписка в этой версии демонстрационные: данные хранятся только на этом устройстве. Сервер, вход через Telegram и оплата подключаются отдельно.</p>`;
-  box.scrollTop=st;syncStats();syncSave();
-  interestPicker($('#pTags'),m.tags,{limit:MAX_INTERESTS,onChange:()=>{markDirty();syncStats()}})}
-const LBL={name:'Имя',age:'Возраст',job:'Работа или учёба'};
-$('#profileBox').addEventListener('input',e=>{const el=e.target;if(!el.name||!draft||!(el.name in LBL||el.name==='bio'))return;let v=el.value;
-  if(el.name==='age'){v=v.replace(/\D/g,'');if(v!==el.value)el.value=v}
-  draft[el.name]=v;const f=el.closest('.field');if(f.classList.contains('err')){f.classList.remove('err');f.firstElementChild.textContent=LBL[el.name]||''}
-  if(el.name==='bio')f.firstElementChild.textContent='Пару слов о себе · '+v.length+'/300';
-  markDirty();syncStats()});
-$('#profileBox').addEventListener('click',e=>{
-  if(e.target.closest('#pcity'))return openCity(()=>{renderProfile()});
-  const d=e.target.closest('[data-del]');if(d){e.preventDefault();e.stopPropagation();draft.photos.splice(+d.dataset.del,1);markDirty();redrawPhotos();return}
-  const t=e.target.closest('.pt[data-i]');if(t)photoSheet(+t.dataset.i)});
-$('#profileBox').addEventListener('change',async e=>{if(e.target.id!=='up')return;const up=e.target,m=draft;
-  for(const f of [...up.files].slice(0,6-m.photos.length)){if(!/^image\//.test(f.type)){toast('Можно загружать только изображения');continue}if(f.size>15e6){toast('Фото больше 15 МБ');continue}
-    try{m.photos.push(await shrink(f))}catch(err){toast('Не удалось открыть фото')}}markDirty();redrawPhotos()});
-function redrawPhotos(){$('#phs').innerHTML=photosHTML(draft);syncStats()}
-function shrink(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');
-  c.width=im.width*k|0;c.height=im.height*k|0;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.82))};im.onerror=rej;im.src=u})}
-function photoSheet(i){const m=draft,n=m.photos.length;
-  openSheet('Фото '+(i+1),`<div class="hero" style="aspect-ratio:3/3.4"><img src="${m.photos[i]}" alt=""></div><div class="group" style="margin-top:12px">
-    ${i?`<button class="opt tap" data-o="main">${ic('star')}Сделать главным</button><button class="opt tap" data-o="l">${ic('chevron-left')}Переместить левее</button>`:''}
-    ${i<n-1?`<button class="opt tap" data-o="r">${ic('chevron-right')}Переместить правее</button>`:''}
-    <button class="opt tap red" data-o="d">${ic('trash-2')}Удалить</button></div>`);
-  $('.sh-b',sheet).onclick=e=>{const o=e.target.closest('[data-o]')?.dataset.o;if(!o)return;const A=m.photos;
-    if(o==='main')A.unshift(A.splice(i,1)[0]);if(o==='l')[A[i-1],A[i]]=[A[i],A[i-1]];if(o==='r')[A[i+1],A[i]]=[A[i],A[i+1]];if(o==='d')A.splice(i,1);
-    closeSheet();markDirty();redrawPhotos()}}
-function syncSave(){$('#saveBar').classList.toggle('on',dirty);$('#v-profile').classList.toggle('dirty',dirty)}
-function markDirty(){dirty=true;syncSave();guardClose()}
-$('#pCancel').addEventListener('click',()=>{draft=null;dirty=false;document.activeElement?.blur?.();renderProfile();guardClose()});
-$('#pSave').addEventListener('pointerdown',e=>e.preventDefault()); // не терять фокус до проверки
-$('#pSave').addEventListener('click',()=>{const m=draft,errs={};
-  if(m.name.trim().length<2)errs.name='Имя: минимум 2 буквы';const a=+m.age;if(!a||a<18||a>99)errs.age='Возраст: от 18 лет';
-  $$('#pform .field[data-f]').forEach(f=>{const k=f.dataset.f;if(errs[k]){f.classList.add('err');f.firstElementChild.textContent=errs[k]}});
-  if(Object.keys(errs).length){toast('Проверьте выделенные поля');hapticNote('error');return}
-  if(!m.photos.length){toast('Добавьте хотя бы одно фото');hapticNote('error');return}
-  m.name=m.name.trim();ME=JSON.parse(JSON.stringify(m));
-  toast(store.set('me',ME)?'Профиль сохранён':'Сохранено до перезагрузки: на устройстве мало места');
-  document.activeElement?.blur?.();draft=null;dirty=false;renderProfile();renderFeed(true);hapticNote('success');guardClose()});
+  /* ---------- Клавиатура: приложение ужимается до видимой области, поле ввода и «Сохранить» над клавиатурой ---------- */
+  const vv = window.visualViewport;
+  function kbFit() {
+    if (!vv) return;
+    const open = document.body.classList.contains('kb') && innerWidth < 760;
+    if (open && vv.height < innerHeight - 80) {
+      app.style.height = vv.height + 'px';
+      window.scrollTo(0, 0);
+      if (overlay === 'chat' && !SR.q) msgs.scrollTop = msgs.scrollHeight;
+    } else app.style.height = '';
+  }
+  if (vv) vv.addEventListener('resize', kbFit);
 
-/* =========================================================
-   НАСТРОЙКИ
-   ========================================================= */
-function swRow(key,label,icon,color,sub='',dis=false,id=''){return`<label class="row"><span class="ic" style="--c:${color}">${ic(icon)}</span><span class="grow">${label}${sub?`<small>${sub}</small>`:''}</span>
-  <input type="checkbox" class="sw" ${id?`id="${id}"`:`data-s="${key}"`} ${(id?D.premium:S[key])?'checked':''} ${dis?'disabled':''} aria-label="${esc(label)}"></label>`}
-function navRow(id,label,icon,color,val,cls=''){return`<button class="row tap ${cls}" id="${id}"><span class="ic" style="--c:${color}">${ic(icon)}</span><span class="grow">${label}</span>${val!=null?`<span class="val">${val}</span>`:''}${cls?'':ic('chevron-right','class="i chev"')}</button>`}
-function renderSettings(){const box=$('#setBox'),st=box.scrollTop,nOff=!S.nOn;
-  box.innerHTML=`<h1>Настройки</h1>
-  <h3>Оформление</h3>
-  <div class="group glass strong">
-    <div class="seg-row"><div class="lbl"><span class="ic" style="--c:#5856d6">${ic('sun-moon')}</span><span>Тема</span></div>
-      <div class="seg" data-seg="theme" role="radiogroup">${segHTML([['system','Как в системе'],['light',ic('sun')+'Светлая'],['dark',ic('moon')+'Тёмная']],S.theme)}</div></div>
-    <div class="seg-row"><div class="lbl"><span class="ic" style="--c:#34c759">${ic('a-large-small')}</span><span>Размер шрифта в чате</span></div>
-      <div class="seg" data-seg="font" role="radiogroup">${segHTML([['s','<span style="font-size:13px">A</span>','Маленький'],['m','<span style="font-size:16px">A</span>','Средний'],['l','<span style="font-size:20px">A</span>','Крупный']],S.font)}</div>
-      <div class="prev"><div class="m in">Привет! Как тебе такой размер?<span class="tm">12:30</span></div><div class="m out">Отлично читается 👌<span class="tm">12:31</span></div></div></div>
-    <div class="seg-row"><div class="lbl"><span class="ic" style="--c:#32ade6">${ic('droplet')}</span><span>Эффект стекла</span></div>
-      <div class="seg" data-seg="glass" role="radiogroup">${segHTML([['low','Слабый'],['mid','Средний'],['high','Сильный']],S.glass)}</div></div>
-    ${swRow('solid','Уменьшить прозрачность','layers','#8e8e93','Сплошной фон вместо стекла — быстрее на слабых устройствах')}
-    ${swRow('navLabels','Подписи в навбаре','panel-bottom','#007aff','Названия разделов под иконками')}
-  </div>
-  <h3>Поведение</h3>
-  <div class="group glass strong">
-    ${swRow('haptic','Виброотклик','vibrate','#ff9500',CAN_HAPTIC?'Лёгкая вибрация при нажатиях':'Не поддерживается на этом устройстве',!CAN_HAPTIC)}
-    ${swRow('motion','Уменьшить анимации','sparkles','#af52de','Также учитывается системная настройка')}
-    ${swRow('fs','Полноэкранный режим','maximize','#007aff',CAN_FS?'Без шапки Telegram':'Доступно в Telegram на телефоне (8.0+)',!CAN_FS)}
-  </div>
-  <h3>Уведомления</h3>
-  <div class="group glass strong">
-    ${swRow('nOn','Уведомления в приложении','bell','#ff3b30')}
-    ${swRow('nMsg','Новые сообщения','message-circle','#34c759','',nOff)}
-    ${swRow('nLike','Новые симпатии','heart','#ff2d55','',nOff)}
-    ${swRow('nSound','Звук','volume-2','#ff9500','',nOff)}
-    ${swRow('nVibe','Вибрация','vibrate','#8e8e93','',nOff)}
-    ${swRow('nPreview','Предпросмотр текста','eye','#5ac8fa','Показывать текст сообщения в уведомлении',nOff)}
-    ${TG&&tgv('6.9')?swRow('botMsgs','Сообщения от бота','bot','#007aff','Уведомления в чате с ботом в Telegram'):''}
-  </div>
-  <h3>Аккаунт</h3>
-  <div class="group glass strong">
-    ${navRow('sPm',esc(APP_NAME)+' Premium','crown','#ff2d55',D.premium?'активен':'не подключён')}
-    ${swRow('','Тестовый Premium','zap','#ff9500','Для проверки функций, без оплаты',false,'sTp')}
-    ${navRow('sBl','Заблокированные','ban','#8e8e93',String(D.blocked.length))}
-  </div>
-  <h3>Данные</h3>
-  <div class="group glass strong">
-    ${navRow('sCity','Город','map-pin','#ff9500',esc(cityName(S.city)))}
-    ${navRow('sClr','Очистить кэш и локальные данные','trash-2','#ff3b30',null,'danger')}
-    ${navRow('sRst','Сбросить все настройки','rotate-ccw','#8e8e93',null,'danger')}
-  </div>
-  <h3>О приложении</h3>
-  <div class="group glass strong">
-    <div class="row"><span class="ic" style="--c:#ff2d55">${ic('info')}</span><span class="grow">Версия</span><span class="val">${APP_VERSION} · демо</span></div>
-    ${navRow('sSup','Поддержка','life-buoy','#34c759',SUPPORT_URL?'написать':'не настроена')}
-  </div>
-  <p class="note">Настройки сохраняются ${CAN_CLOUD?'в облаке Telegram (CloudStorage) и на устройстве':'на этом устройстве'}. Список городов — открытая база hflabs/city (${CITIES.length} городов России, население — оценка конца 2010-х).</p>`;
-  box.scrollTop=st;requestAnimationFrame(()=>segFix(false));
-  $$('[data-seg]',box).forEach(g=>bindSeg(g,k=>{const key=g.dataset.seg;S[key]=k;saveSettings();applySettings(key==='theme')}))}
-$('#setBox').addEventListener('change',e=>{const i=e.target;
-  if(i.id==='sTp'){D.premium=i.checked;saveD();hapticSel();renderSettings();renderLikes();toast(D.premium?'Тестовый Premium включён':'Тестовый Premium выключен');return}
-  const k=i.dataset.s;if(!k)return;hapticSel();
-  if(k==='botMsgs'&&i.checked){i.disabled=true;
-    try{TG.requestWriteAccess(ok=>{S.botMsgs=!!ok;saveSettings();renderSettings();toast(ok?'Бот сможет присылать уведомления':'Доступ не выдан')})}catch(err){S.botMsgs=false;renderSettings()}return}
-  S[k]=i.checked;saveSettings();
-  if(k==='fs')setFullscreen(S.fs);if(k==='nOn')renderSettings();if(k==='nSound'&&S.nSound)unlockAudio();
-  if(['solid','motion','navLabels'].includes(k))applySettings(false)});
-$('#setBox').addEventListener('click',e=>{const b=e.target.closest('button.row');if(!b)return;
-  ({sPm:()=>premiumSheet(),sBl:blockedSheet,sCity:()=>openCity(),
-    sClr:()=>confirmSheet('Очистить данные?','Лайки, пары, переписка, фильтры, профиль и кэш изображений будут удалены с этого устройства. Настройки останутся.','Очистить',clearData),
-    sRst:()=>confirmSheet('Сбросить настройки?','Тема, стекло, шрифт, уведомления и город вернутся к значениям по умолчанию.','Сбросить',resetSettings),
-    sSup:()=>{if(!SUPPORT_URL){toast('Ссылка поддержки ещё не настроена');return}
-      try{if(TG&&/^https:\/\/t\.me\//.test(SUPPORT_URL))TG.openTelegramLink(SUPPORT_URL);else if(TG)TG.openLink(SUPPORT_URL);else open(SUPPORT_URL,'_blank','noopener')}catch(err){toast('Не удалось открыть ссылку')}}}[b.id]||(()=>{}))()});
-function clearData(){Object.keys(localStorage).filter(k=>k.startsWith('om2:')&&k!=='om2:settings').forEach(k=>localStorage.removeItem(k));
-  THUMB.forEach(u=>{try{URL.revokeObjectURL(u)}catch(e){}});THUMB.clear();
-  D=seed();F={...DEF_F};ME=DEF_ME();draft=null;dirty=false;syncSave();cur=null;msgIn.value='';renderFeed();badges();renderSettings();guardClose();toast('Локальные данные очищены')}
-function resetSettings(){const fsWas=S.fs;S={...DEF_S};saveSettings();applySettings(true);if(fsWas!==S.fs)setFullscreen(S.fs);renderSettings();renderFeed(true);toast('Настройки сброшены')}
-function blockedSheet(){const L=D.blocked.map(byId).filter(Boolean);
-  openSheet('Заблокированные',L.length?`<div class="group">${L.map(p=>`<div class="row"><img class="av" style="width:40px;height:40px" src="${thumb(p)}" alt=""><span class="grow ell">${esc(p.name)}</span><button class="btn glass flat tap" style="height:34px;padding:0 14px;font-size:14px" data-u="${p.id}">Разблокировать</button></div>`).join('')}</div>`
-    :'<p class="muted" style="margin:0 4px 10px">Здесь никого нет.</p>');
-  $('.sh-b',sheet).onclick=e=>{const b=e.target.closest('[data-u]');if(!b)return;D.blocked=D.blocked.filter(x=>x!==+b.dataset.u);saveD();closeSheet();renderSettings();renderFeed(true);badges();toast('Пользователь разблокирован')}}
+  addEventListener('resize', debounce(() => { if (overlay === 'chat') layoutHead(vEl('chat').classList.contains('searching'), false); lenses(); }, 120));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (backAction()) e.preventDefault(); return; }
+    if (view === 'feed' && !overlay && !document.body.classList.contains('kb') && !SH.open && !isText(e.target)) {
+      const c = curCard();
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); feed.scrollBy({ top: feed.clientHeight, behavior: RM() ? 'auto' : 'smooth' }); }
+      if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); feed.scrollBy({ top: -feed.clientHeight, behavior: RM() ? 'auto' : 'smooth' }); }
+      if (c && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) showPhoto(c, +$('.ph', c).dataset.i + (e.key === 'ArrowRight' ? 1 : -1));
+    }
+  });
+  app.addEventListener('scroll', () => { if (app.scrollLeft || app.scrollTop) { app.scrollLeft = 0; app.scrollTop = 0; } }, { passive: true });
 
-/* =========================================================
-   КЛАВИАТУРА: visualViewport → --kb (поле ввода и «Сохранить» над клавиатурой)
-   ========================================================= */
-(function kb(){const vv=window.visualViewport;let base=0;
-  const chk=()=>{const lh=root.clientHeight||innerHeight,h=vv?vv.height:innerHeight;base=Math.max(base,h);
-    const a=document.activeElement,typing=!!(a&&a.matches('textarea,input:not([type=checkbox]):not([type=range]):not([type=file])'));
-    const inset=vv?Math.max(0,lh-h-vv.offsetTop):0;
-    const open=typing&&(inset>80||base-h>140||(MOBILE&&!FINE));
-    root.style.setProperty('--kb',(open&&inset>80?Math.round(inset):0)+'px');
-    document.body.classList.toggle('kb',open)};
-  if(vv){vv.addEventListener('resize',chk);vv.addEventListener('scroll',chk)}
-  addEventListener('resize',chk);document.addEventListener('focusin',chk);document.addEventListener('focusout',()=>setTimeout(chk,80))})();
+  /* вкладки заранее отрисовываются в свободное время — первый переход без задержки */
+  function prerender() {
+    const left = Object.keys(RENDER).filter((v) => v !== view && TABKEY[v] !== v + ':' + DV + ':' + SV + ':' + homeSt + ':' + ((Date.now() / 6e4) | 0));
+    if (!left.length) return;
+    idle(() => {
+      const v = left[0];
+      if (v === view) return prerender();
+      TABKEY[v] = v + ':' + DV + ':' + SV + ':' + homeSt + ':' + ((Date.now() / 6e4) | 0);
+      try { RENDER[v](); } catch (e) { console.error(e); }
+      prerender();
+    });
+  }
 
-/* =========================================================
-   TELEGRAM: безопасные зоны, полный экран, тема
-   ========================================================= */
-function applyInsets(){if(!TG)return;const s=TG.safeAreaInset||{},c=TG.contentSafeAreaInset||{};
-  ['top','bottom','left','right'].forEach(k=>{
-    if(s[k]!=null)root.style.setProperty('--tg-safe-area-inset-'+k,s[k]+'px');
-    if(c[k]!=null)root.style.setProperty('--tg-content-safe-area-inset-'+k,c[k]+'px')});
-  root.classList.toggle('tg-fs',!!TG.isFullscreen);requestAnimationFrame(()=>navGeom())}
-function setFullscreen(on){if(!CAN_FS)return;try{on?(!TG.isFullscreen&&TG.requestFullscreen()):(TG.isFullscreen&&TG.exitFullscreen())}catch(e){}}
-function initTG(){if(!TG)return;
-  if(tgv('6.1')&&TG.BackButton){root.classList.add('tgb');TG.BackButton.onClick(backAction)}
-  applyInsets();
-  ['safeAreaChanged','contentSafeAreaChanged','fullscreenChanged','viewportChanged'].forEach(ev=>{try{TG.onEvent(ev,applyInsets)}catch(e){}});
-  try{TG.onEvent('fullscreenFailed',()=>{})}catch(e){}
-  try{TG.onEvent('themeChanged',()=>{if(S.theme==='system')applySettings(true)})}catch(e){}
-  if(!S.fs&&TG.isFullscreen)setFullscreen(false)}
-sysDark.addEventListener('change',()=>{if(S.theme==='system'&&!(TG&&TG.colorScheme))applySettings(true)});
-
-/* демо: входящая симпатия через полминуты */
-setTimeout(()=>{const p=P.find(x=>!D.liked.includes(x.id)&&!D.passed.includes(x.id)&&!D.matches[x.id]&&!D.likedMe.some(([id])=>id===x.id)&&!D.blocked.includes(x.id)&&!D.hidden.includes(x.id));
-  if(!p)return;D.likedMe.unshift([p.id,Date.now()]);saveD();badges();if(tab==='likes')renderLikes();
-  if(S.nLike)notify(p,'Новая симпатия',S.nPreview?`${shortName(p)} ${fem(p)?'лайкнула':'лайкнул'} вашу анкету`:'Кто-то лайкнул вашу анкету',()=>{closeSheet();while(overlays.length)closeOverlay();go('likes')})},30000);
-
-/* =========================================================
-   ЗАПУСК: настройки из CloudStorage применяются до первого рендера
-   ========================================================= */
-async function boot(){
-  document.title=`${APP_NAME} — знакомства`;$$('[data-app-name]').forEach(e=>e.textContent=APP_NAME);
-  const raw=await cloudGet('settings');
-  if(raw){try{const c=JSON.parse(raw);if(c&&typeof c==='object'){S={...DEF_S,...c};store.set('settings',S)}}catch(e){}}
-  if(!CMAP.has(+S.city))S.city=CITIES[0]?.id||1;
-  applySettings(false);initTG();
-  renderFeed();badges();
-  tab='';go('feed');navGeom(true);
-  requestAnimationFrame(()=>{$('#splash').classList.add('off');try{TG&&TG.ready()}catch(e){}});
-}
-boot();
+  /* ---------- запуск ---------- */
+  renderFeed();
+  badges();
+  syncSend();
+  setTimeout(prerender, 1400);
+  setTimeout(() => { [...D.likedMe.map((x) => x[0]), ...Object.keys(D.matches).map(Number)].forEach((id) => { const p = byId(id); p && thumb(p); }); }, 900);
+  setTimeout(() => { $('#splash').classList.add('off'); }, MOBILE_TG ? 420 : 220);
+  window.__om = { tabbar, go, openChat, openCity, premiumSheet, filtersSheet, get state() { return { view, overlay, D, F, S, ME }; } };
 })();

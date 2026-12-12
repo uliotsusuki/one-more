@@ -1,51 +1,66 @@
 <!DOCTYPE html>
-<html lang="ru" data-glass="mid" data-fs="m">
+<html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-content">
-<title>Знакомства</title>
-<meta name="theme-color" content="#ff2d55">
+<title>One More — знакомства</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<meta name="apple-mobile-web-app-title" content="One More">
+<meta name="theme-color" content="#ff2d55">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<script src="https://telegram.org/js/telegram-web-app.js?59"></script>
 <script src="js/config.js"></script>
 <script>
-/* ДО ПЕРВОГО РЕНДЕРА: сохранённые настройки (localStorage — синхронная копия CloudStorage),
-   платформа, режим производительности, полный экран. Без мигания темы и шапки. */
-(function(){
-  var d=document.documentElement,S={},ua=navigator.userAgent;
-  try{S=JSON.parse(localStorage.getItem('om2:settings')||'{}')||{}}catch(e){}
-  var W=window.Telegram&&window.Telegram.WebApp,inTG=!!(W&&W.platform&&W.platform!=='unknown');
-  var th=S.theme||'system';
-  if(th==='system'){if(inTG&&W.colorScheme)d.setAttribute('data-theme',W.colorScheme)}else d.setAttribute('data-theme',th);
-  d.setAttribute('data-glass',S.glass||'mid');d.setAttribute('data-fs',S.font||'m');
-  if(S.solid)d.setAttribute('data-solid','');if(S.motion)d.setAttribute('data-motion','reduce');if(S.navLabels)d.setAttribute('data-navl','');
-  /* производительность: слабые Android и «уменьшить прозрачность» в системе → low; мощные → high */
-  var andr=/Android/i.test(ua),mem=navigator.deviceMemory||8,cpu=navigator.hardwareConcurrency||8,wv=/; wv\)/.test(ua);
-  var rt=window.matchMedia&&matchMedia('(prefers-reduced-transparency: reduce)').matches;
-  var perf=(rt||(andr&&(mem<=4||cpu<=4||wv)))?'low':(andr&&cpu<8)?'mid':'high';
-  d.setAttribute('data-perf',perf);
-  var bf=window.CSS&&CSS.supports&&(CSS.supports('backdrop-filter','blur(1px)')||CSS.supports('-webkit-backdrop-filter','blur(1px)'));
-  if(!bf)d.classList.add('no-bf');
-  if(!inTG)return;
-  var p=W.platform,cls=p==='ios'?'tg-ios':(p==='android'||p==='android_x')?'tg-android':'tg-desktop';
-  d.classList.add('tg',cls,'tgp-'+p);
-  var v=function(x){return !!(W.isVersionAtLeast&&W.isVersionAtLeast(x))};
-  var mob=cls!=='tg-desktop';
-  try{W.ready()}catch(e){}
-  try{W.expand()}catch(e){}
-  try{if(v('7.7')&&W.disableVerticalSwipes)W.disableVerticalSwipes()}catch(e){}            // свайп вниз не закрывает приложение
-  try{if(S.fs!==false&&mob&&v('8.0')&&W.requestFullscreen&&!W.isFullscreen)W.requestFullscreen()}catch(e){} // полный экран: только телефоны, 8.0+
-  if(W.isFullscreen)d.classList.add('tg-fs');
+/* До первого рендера: тема, стекло, производительность, платформа и запуск Telegram — без «мигания». */
+(function () {
+  var d = document.documentElement, S = {};
+  try { S = JSON.parse(localStorage.getItem('om:settings') || '{}') || {}; } catch (e) {}
+  var W = window.Telegram && window.Telegram.WebApp, inTG = !!(W && W.platform && W.platform !== 'unknown');
+  var mq = function (q) { return !!(window.matchMedia && matchMedia(q).matches); };
+  var th = S.theme || 'system';
+  var dark = th === 'dark' || (th === 'system' && (inTG && W.colorScheme ? W.colorScheme === 'dark' : mq('(prefers-color-scheme: dark)')));
+  d.setAttribute('data-theme', dark ? 'dark' : 'light');
+  d.setAttribute('data-glass', S.glass || 'mid');
+  d.setAttribute('data-fs', S.font || 'm');
+  if (S.rt) d.setAttribute('data-rt', '');
+  if (S.contrast) d.setAttribute('data-contrast', '');
+  if (S.motion) d.setAttribute('data-motion', 'reduce');
+  /* платформа: класс на <html> */
+  var ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1), andr = /Android/i.test(ua);
+  var pl = inTG ? W.platform : (ios ? 'ios' : andr ? 'android' : 'desktop');
+  d.classList.add(pl === 'ios' ? 'tg-ios' : /android/.test(pl) ? 'tg-android' : 'tg-desktop');
+  if (inTG) d.classList.add('tg');
+  /* производительность стекла */
+  var bd = !!(window.CSS && CSS.supports && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')));
+  var mem = navigator.deviceMemory || 8, cpu = navigator.hardwareConcurrency || 8;
+  var webview = andr && (inTG || /; wv\)/.test(ua) || /Version\/[\d.]+ Chrome/.test(ua));
+  var perf = (mem <= 4 || cpu <= 4 || webview || mq('(prefers-reduced-transparency: reduce)')) ? 'low'
+    : (!ios && /Chrome\//.test(ua) && mem >= 8 && cpu >= 8) ? 'high' : 'mid';
+  var qp = /[?&]perf=(low|mid|high)/.exec(location.search); if (qp) perf = qp[1];
+  d.setAttribute('data-perf', perf);
+  if (!bd) d.setAttribute('data-nobd', '');
+  if (!inTG) return;
+  var v = function (x) { return !!(W.isVersionAtLeast && W.isVersionAtLeast(x)); };
+  var mob = ['ios', 'android', 'android_x'].indexOf(W.platform) > -1;
+  try {
+    W.ready(); W.expand();
+    if (v('7.7')) W.disableVerticalSwipes();
+    if (mob && v('8.0') && W.requestFullscreen && S.full !== false && !W.isFullscreen) W.requestFullscreen();
+    var s = W.safeAreaInset || {}, c = W.contentSafeAreaInset || {}, r = d.style;
+    r.setProperty('--tg-sa-top', ((s.top || 0) + (c.top || 0)) + 'px');
+    r.setProperty('--tg-sa-bottom', ((s.bottom || 0) + (c.bottom || 0)) + 'px');
+  } catch (e) {}
 })();
 </script>
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-<!-- Иконки Lucide v1.90.0 (ISC License, https://lucide.dev) -->
-<defs id="fxdefs"></defs>
+<!-- Иконки Lucide (ISC License, https://lucide.dev) -->
+<defs id="lgdefs"></defs>
 <symbol id="i-heart" viewBox="0 0 24 24"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></symbol>
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
 <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
@@ -102,78 +117,64 @@
 <symbol id="i-image-plus" viewBox="0 0 24 24"><path d="M16 5h6"/><path d="M19 2v6"/><path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/><circle cx="9" cy="9" r="2"/></symbol>
 <symbol id="i-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="i-heart-plus" viewBox="0 0 24 24"><path d="m14.479 19.374-.971.939a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5a5.2 5.2 0 0 1-.219 1.49"/><path d="M15 15h6"/><path d="M18 12v6"/></symbol>
+<symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/></symbol>
 </svg>
 
 <div id="app">
-  <div id="splash" aria-hidden="true"><div><span class="logo fillic"><svg class="i"><use href="#i-heart"/></svg></span><b data-app-name></b></div></div>
+  <div id="splash" aria-hidden="true"><div><span class="logo"><svg class="i"><use href="#i-heart"/></svg></span><b data-app-name></b></div></div>
 
-  <!-- Лента -->
-  <section class="view on" id="v-feed" data-tab="feed">
-    <div class="scroller" id="feed" aria-label="Лента анкет"></div>
-    <div class="fbar">
-      <button class="ibtn glass photo tap" id="rewind" aria-label="Вернуть прошлую анкету" title="Вернуть прошлую анкету"><svg class="i"><use href="#i-undo-2"/></svg></button>
-      <button class="ibtn glass photo tap" id="openFilters" aria-label="Фильтры" title="Фильтры"><svg class="i"><use href="#i-sliders-horizontal"/></svg><i class="fdot" id="fdot" hidden></i></button>
+  <section class="view on" id="v-feed" aria-label="Лента">
+    <div class="feed" id="feed" aria-label="Лента анкет"></div>
+    <div class="topbar">
+      <button class="cbtn glass photo lgp" id="rewind" aria-label="Вернуть прошлую анкету" title="Вернуть прошлую анкету"><svg class="i"><use href="#i-undo-2"/></svg></button>
+      <button class="cbtn glass photo lgp" id="openFilters" aria-label="Фильтры" title="Фильтры"><svg class="i"><use href="#i-sliders-horizontal"/></svg><i class="fdot" id="fdot" hidden></i></button>
     </div>
   </section>
 
-  <section class="view" id="v-likes" data-tab="likes"><div class="hbar glass strong" aria-hidden="true">Симпатии</div><div class="scroller pad" id="likesBox"></div></section>
-  <section class="view" id="v-chats" data-tab="chats"><div class="hbar glass strong" aria-hidden="true">Чаты</div><div class="scroller pad" id="chatsBox"></div></section>
-  <section class="view" id="v-profile" data-tab="profile"><div class="hbar glass strong" aria-hidden="true">Профиль</div><div class="scroller pad" id="profileBox"></div></section>
-  <section class="view" id="v-settings" data-tab="settings"><div class="hbar glass strong" aria-hidden="true">Настройки</div><div class="scroller pad" id="setBox"></div></section>
+  <section class="view pg" id="v-likes" aria-label="Симпатии"><header class="hbar" aria-hidden="true"><span>Симпатии</span></header><div class="scroller" id="likesBox"></div></section>
+  <section class="view pg" id="v-chats" aria-label="Чаты"><header class="hbar" aria-hidden="true"><span>Чаты</span></header><div class="scroller" id="chatsBox"></div></section>
+  <section class="view pg" id="v-profile" aria-label="Профиль"><header class="hbar" aria-hidden="true"><span>Профиль</span></header><div class="scroller" id="profileBox"></div>
+    <div class="savebar glass strong" id="saveBar"><button class="btn sec lgp" type="button" id="pCancel">Отменить</button><button class="btn pri lgp" type="button" id="pSave">Сохранить</button></div>
+  </section>
+  <section class="view pg" id="v-settings" aria-label="Настройки"><header class="hbar" aria-hidden="true"><span>Настройки</span></header><div class="scroller" id="setBox"></div></section>
 
-  <div class="savebar glass strong" id="saveBar"><button class="btn glass tap" id="pCancel">Отменить</button><button class="btn pri tap" id="pSave">Сохранить</button></div>
-
-  <!-- Диалог -->
-  <section class="view overlay" id="v-chat" aria-label="Диалог">
-    <div class="hd">
-      <button class="ibtn glass tap back" data-back aria-label="Назад" title="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button>
-      <button class="who glass strong tap" id="chatWho" aria-label="Профиль собеседника"></button>
-      <button class="ibtn glass tap" id="chatSearch" aria-label="Поиск по сообщениям" title="Поиск по сообщениям"><svg class="i"><use href="#i-search"/></svg></button>
-      <button class="ibtn glass tap" id="chatMore" aria-label="Действия" title="Действия"><svg class="i"><use href="#i-ellipsis"/></svg></button>
-      <div class="sbar">
-        <label class="sfield glass strong"><svg class="i"><use href="#i-search"/></svg>
-          <input id="csIn" type="search" placeholder="Поиск в чате" aria-label="Поиск в чате" enterkeyhint="search" inputmode="search" autocomplete="off" autocorrect="off" spellcheck="false"></label>
-        <button class="ibtn glass tap" id="csClose" aria-label="Закрыть поиск" title="Закрыть поиск"><svg class="i"><use href="#i-x"/></svg></button>
-      </div>
-    </div>
-    <div id="msgs" aria-live="polite"></div>
-    <div class="comp">
-      <form class="bar" id="composer">
-        <label class="inp glass"><textarea id="msgIn" rows="1" placeholder="Сообщение" aria-label="Сообщение" enterkeyhint="send" inputmode="text"></textarea></label>
-        <button class="sendb glass tap" id="sendBtn" type="submit" aria-label="Записать голосовое"><svg class="i mic"><use href="#i-mic"/></svg><svg class="i snd"><use href="#i-arrow-up"/></svg></button>
+  <section class="view ov" id="v-chat" aria-label="Диалог">
+    <div class="etop" aria-hidden="true"></div>
+    <div class="msgs scroller" id="msgs" aria-live="polite"></div>
+    <div class="chead" id="chatHead"></div>
+    <div class="comp" id="comp">
+      <div class="reply glass strong" id="replyBar"><span class="grow"><b id="replyWho"></b><span id="replyTxt"></span></span><button class="x lgp" type="button" id="replyX" aria-label="Отменить ответ"><svg class="i"><use href="#i-x"/></svg></button></div>
+      <form class="cbar" id="composer" autocomplete="off">
+        <label class="inp glass"><textarea id="msgIn" rows="1" placeholder="Сообщение" aria-label="Сообщение" enterkeyhint="send" inputmode="text" autocomplete="off"></textarea></label>
+        <button class="sendb glass lgp" id="sendBtn" type="submit" aria-label="Записать голосовое" title="Голосовое сообщение"><span class="accfill" aria-hidden="true"></span><svg class="i mic"><use href="#i-mic"/></svg><svg class="i snd"><use href="#i-arrow-up"/></svg></button>
       </form>
-      <div class="snav glass strong">
-        <span id="sCount" role="status">Введите слово для поиска</span>
-        <button class="tap" id="sUp" aria-label="Предыдущее совпадение" title="Раньше"><svg class="i"><use href="#i-chevron-up"/></svg></button>
-        <button class="tap" id="sDn" aria-label="Следующее совпадение" title="Позже"><svg class="i"><use href="#i-chevron-down"/></svg></button>
-      </div>
+      <div class="snav glass strong" id="snav"><span id="sCount" role="status">Введите слово для поиска</span>
+        <button class="lgp" type="button" id="sUp" aria-label="Предыдущее совпадение"><svg class="i"><use href="#i-chevron-up"/></svg></button>
+        <button class="lgp" type="button" id="sDn" aria-label="Следующее совпадение"><svg class="i"><use href="#i-chevron-down"/></svg></button></div>
     </div>
   </section>
 
-  <!-- Выбор города -->
-  <section class="view overlay" id="v-city" aria-label="Выбор города">
-    <div class="hd">
-      <div class="top"><button class="ibtn glass tap back" data-back aria-label="Назад" title="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button><div class="ttl">Ваш город</div></div>
-      <label class="sfield glass strong"><svg class="i"><use href="#i-search"/></svg>
-        <input id="cityIn" type="search" placeholder="Город России" aria-label="Поиск города" inputmode="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
-        <button class="clr tap" id="cityClr" type="button" aria-label="Очистить" hidden><svg class="i"><use href="#i-x"/></svg></button></label>
-    </div>
+  <section class="view ov pg" id="v-city" aria-label="Ваш город">
+    <header class="cityhd">
+      <div class="row1"><button class="cbtn glass lgp" type="button" id="cityBack" aria-label="Назад" title="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button><b>Ваш город</b><span class="cbtn-sp"></span></div>
+      <label class="sfield glass"><svg class="i"><use href="#i-search"/></svg><input id="cityIn" type="search" placeholder="Город России" aria-label="Поиск города" autocomplete="off" enterkeyhint="search" inputmode="search"></label>
+    </header>
     <div class="scroller" id="cityList" role="listbox" aria-label="Города России"></div>
   </section>
 
-  <nav id="nav" class="glass photo" aria-label="Разделы"></nav>
+  <nav id="nav" aria-label="Разделы"></nav>
 
-  <div id="match" role="dialog" aria-modal="true" aria-label="Это пара"></div>
   <div class="scrim" id="scrim"></div>
-  <div class="sheet glass strong" id="sheet" role="dialog" aria-modal="true"></div>
-  <div class="popc" id="popc"></div>
-  <div class="pop glass strong" id="pop" role="menu"></div>
-  <button id="notif" class="glass strong tap" aria-live="polite"></button>
-  <div id="toast" class="glass strong" role="status"></div>
+  <div class="sheet glass strong" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div>
+  <div id="match" role="dialog" aria-modal="true" aria-label="Это пара"></div>
+  <button id="notif" class="glass strong" type="button"></button>
+  <div id="toast" class="glass strong" role="status" aria-live="polite"></div>
 </div>
 
-<script src="cities.js"></script>
-<script src="js/data.js"></script>
-<script src="js/app.js"></script>
+<script src="cities.js" defer></script>
+<script src="js/lg.js" defer></script>
+<script src="js/data.js" defer></script>
+<script src="js/app.js" defer></script>
 </body>
 </html>
