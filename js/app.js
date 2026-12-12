@@ -1582,5 +1582,6 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
   setTimeout(prerender, 1400);
   setTimeout(() => { [...D.likedMe.map((x) => x[0]), ...Object.keys(D.matches).map(Number)].forEach((id) => { const p = byId(id); p && thumb(p); }); }, 900);
   setTimeout(() => { $('#splash').classList.add('off'); }, MOBILE_TG ? 420 : 220);
+  window.__omReady = true; // страховка запуска в index.html больше не нужна
   window.__om = { tabbar, go, openChat, openCity, premiumSheet, filtersSheet, get state() { return { view, overlay, D, F, S, ME }; } };
 })();
