@@ -12,7 +12,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="format-detection" content="telephone=no">
 <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
-<script src="js/config.js"></script>
+<script src="js/config.js?v=3.0.1"></script>
 <script>
 /* До первого рендера: тема, стекло, производительность, платформа и запуск Telegram — без «мигания». */
 (function () {
@@ -55,7 +55,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=3.0.1">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -172,9 +172,40 @@
   <div id="toast" class="glass strong" role="status" aria-live="polite"></div>
 </div>
 
-<script src="cities.js" defer></script>
-<script src="js/lg.js" defer></script>
-<script src="js/data.js" defer></script>
-<script src="js/app.js" defer></script>
+<script>
+/* Страховка запуска: если приложение не стартовало (ошибка в скрипте, файл не загрузился),
+   вместо вечной заставки показываем «Обновить». Telegram-скрипт не считается: без него приложение работает в браузере. */
+(function () {
+  var name = document.querySelectorAll('[data-app-name]');
+  for (var i = 0; i < name.length; i++) name[i].textContent = typeof APP_NAME !== 'undefined' ? APP_NAME : 'One More';
+  var shown = false;
+  function fail() {
+    if (window.__omReady || shown) return;
+    var s = document.getElementById('splash');
+    if (!s || !s.firstElementChild) return;
+    shown = true;
+    var box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    box.style.cssText = 'margin-top:22px;display:grid;gap:14px;justify-items:center';
+    box.innerHTML = '<p style="margin:0;max-width:260px;font-size:15px;line-height:1.4;opacity:.7">Не удалось загрузить приложение. Проверьте интернет и обновите.</p>' +
+      '<button type="button" style="height:48px;padding:0 26px;border:0;border-radius:24px;background:#ff2d55;color:#fff;font:600 17px -apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif">Обновить</button>';
+    box.querySelector('button').onclick = function () { location.reload(); };
+    s.firstElementChild.appendChild(box);
+  }
+  addEventListener('error', function (e) {
+    if (window.__omReady) return;
+    var t = e.target, src = (t && (t.src || t.href)) || e.filename || '';
+    if (src.indexOf('telegram.org') > -1) return;
+    var own = e instanceof ErrorEvent || (t && (t.tagName === 'SCRIPT' || (t.tagName === 'LINK' && t.rel === 'stylesheet')));
+    if (own) setTimeout(fail, 300);
+  }, true);
+  setTimeout(fail, 8000);
+})();
+</script>
+<!-- ?v= меняется вместе с APP_VERSION: браузер и Telegram не смешают файлы разных версий из кеша -->
+<script src="cities.js?v=3.0.1" defer></script>
+<script src="js/lg.js?v=3.0.1" defer></script>
+<script src="js/data.js?v=3.0.1" defer></script>
+<script src="js/app.js?v=3.0.1" defer></script>
 </body>
 </html>
