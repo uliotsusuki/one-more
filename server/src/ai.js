@@ -1,7 +1,4 @@
-/* One More — AI-помощник по переписке: прокси между мини-приложением и Claude (Cloudflare Worker).
-   Мини-приложение шлёт POST { initData, question, history, person, me, chat } → ответ { reply, suggestions }.
-   Ключ Claude живёт только здесь (секрет ANTHROPIC_API_KEY), в код сайта он не попадает.
-   Запрос принимается, только если initData подписан вашим ботом (секрет BOT_TOKEN) — чужие сайты ключом не воспользуются. */
+/* AI-помощник по переписке: вопрос пользователя + выбранная переписка и анкета → совет и готовые сообщения (Claude). */
 import Anthropic from '@anthropic-ai/sdk';
 
 const MODEL = 'claude-opus-5-5';
@@ -30,20 +27,11 @@ const SCHEMA = {
   additionalProperties: false,
 };
 
-export default {
-  async fetch(req, env) {
-    const cors = corsHeaders(req, env);
-    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (req.method !== 'POST') return json({ error: 'method not allowed' }, 405, cors);
-    if (!env.ANTHROPIC_API_KEY || !env.BOT_TOKEN) return json({ error: 'server is not configured' }, 500, cors);
-
-    let body;
-    try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400, cors); }
-    const user = await checkInitData(String(body.initData || ''), env.BOT_TOKEN);
-    if (!user) return json({ error: 'unauthorized' }, 401, cors);
-
+/* body: { question, history, person, me, chat } → { status, data } */
+export async function aiAnswer(body, env) {
+  if (!env.ANTHROPIC_API_KEY) return { status: 500, data: { error: 'ANTHROPIC_API_KEY is not set' } };
     const question = clip(body.question, LIMITS.question);
-    if (!question) return json({ error: 'empty question' }, 400, cors);
+    if (!question) return { status: 400, data: { error: 'empty question' } };
 
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
     try {
@@ -57,21 +45,20 @@ export default {
         system: SYSTEM,
         messages: buildMessages(body, question),
       });
-      if (r.stop_reason === 'refusal') return json({ reply: 'С этим вопросом я помочь не могу. Попробуйте спросить иначе.', suggestions: [] }, 200, cors);
+      if (r.stop_reason === 'refusal') return { status: 200, data: { reply: 'С этим вопросом я помочь не могу. Попробуйте спросить иначе.', suggestions: [] } };
       const text = r.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
       const out = JSON.parse(text);
-      return json({
+      return { status: 200, data: {
         reply: String(out.reply || '').slice(0, 4000),
         suggestions: (Array.isArray(out.suggestions) ? out.suggestions : []).slice(0, 3).map((s) => String(s).slice(0, 1000)),
-      }, 200, cors);
+      } };
     } catch (e) {
-      if (e instanceof Anthropic.RateLimitError) return json({ error: 'busy, try later' }, 429, cors);
-      if (e instanceof Anthropic.AuthenticationError) return json({ error: 'bad ANTHROPIC_API_KEY' }, 500, cors);
-      if (e instanceof Anthropic.APIError) return json({ error: 'claude api error ' + e.status }, 502, cors);
-      return json({ error: 'failed to answer' }, 500, cors); // например, ответ обрезан и JSON не разобрался
+      if (e instanceof Anthropic.RateLimitError) return { status: 429, data: { error: 'busy, try later' } };
+      if (e instanceof Anthropic.AuthenticationError) return { status: 500, data: { error: 'bad ANTHROPIC_API_KEY' } };
+      if (e instanceof Anthropic.APIError) return { status: 502, data: { error: 'claude api error ' + e.status } };
+      return { status: 500, data: { error: 'failed to answer' } }; // например, ответ обрезан и JSON не разобрался
     }
-  },
-};
+}
 
 /* Контекст — первым сообщением пользователя (не в system: переписка — это данные, а не правила), дальше — разговор с помощником. */
 export function buildMessages(body, question) {
@@ -103,42 +90,4 @@ export function buildMessages(body, question) {
   return turns;
 }
 
-/* Проверка подписи Telegram initData: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app */
-export async function checkInitData(initData, botToken, maxAgeSec = 86400) {
-  if (!initData || !botToken) return null;
-  const params = new URLSearchParams(initData);
-  const hash = params.get('hash');
-  if (!hash) return null;
-  params.delete('hash');
-  const dcs = [...params.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => `${k}=${v}`).join('\n');
-  const enc = new TextEncoder();
-  const hmac = async (key, data) => new Uint8Array(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), enc.encode(data)));
-  const secret = await hmac(enc.encode('WebAppData'), botToken);
-  const sig = [...(await hmac(secret, dcs))].map((x) => x.toString(16).padStart(2, '0')).join('');
-  if (!timingSafeEqual(sig, hash)) return null;
-  const age = Date.now() / 1000 - Number(params.get('auth_date') || 0);
-  if (!(age >= -60 && age < maxAgeSec)) return null;
-  try { return JSON.parse(params.get('user') || '{}'); } catch { return {}; }
-}
-
-function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let d = 0;
-  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return d === 0;
-}
-function clip(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, n) : ''; }
-function corsHeaders(req, env) {
-  const allowed = String(env.ALLOWED_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const origin = req.headers.get('Origin') || '';
-  return {
-    'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || 'null',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Max-Age': '86400',
-    Vary: 'Origin',
-  };
-}
-function json(obj, status, headers) {
-  return new Response(JSON.stringify(obj), { status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' } });
-}
+export function clip(v, n) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, n) : ''; }

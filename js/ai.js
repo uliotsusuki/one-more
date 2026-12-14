@@ -1,8 +1,8 @@
 /* One More — AI-помощник по переписке.
    AICoach.advise(ctx, question, history) → Promise<{ text, sug: string[], demo: boolean }>
      ctx = { person: {name, age, g, city, job, bio, tags} | null, me: {name, tags}, chat: [{me, t, at}] }
-   Если в js/config.js задан AI_ENDPOINT — вопрос, анкета и выбранная переписка уходят на ваш сервер
-   (готовый пример — папка ai-proxy/, модель Claude). Иначе — демо: подсказки по шаблонам прямо на устройстве,
+   Если в js/config.js задан API_BASE — вопрос, анкета и выбранная переписка уходят на ваш сервер
+   (папка server/, модель Claude). Иначе — демо: подсказки по шаблонам прямо на устройстве,
    ничего никуда не отправляется. */
 'use strict';
 const AICoach = (() => {
@@ -204,13 +204,14 @@ const AICoach = (() => {
     return { text: r.text, sug: (r.sug || []).slice(0, 3), demo: true };
   }
 
-  /* ---------- свой сервер (ai-proxy/) ---------- */
+  /* ---------- свой сервер (server/) ---------- */
+  const AI_URL = typeof API_BASE === 'string' && API_BASE ? API_BASE.replace(/\/+$/, '') + '/ai' : '';
   async function remote(ctx, q, history) {
     const ac = new AbortController();
     const to = setTimeout(() => ac.abort(), 60000);
     try {
       const W = window.Telegram && window.Telegram.WebApp;
-      const r = await fetch(AI_ENDPOINT, {
+      const r = await fetch(AI_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: ac.signal,
@@ -233,7 +234,7 @@ const AICoach = (() => {
   }
 
   async function advise(ctx, q, history) {
-    if (typeof AI_ENDPOINT === 'string' && AI_ENDPOINT) {
+    if (AI_URL) {
       try { return await remote(ctx, q, history); } catch (e) {
         const r = local(ctx, q);
         r.text = 'AI-сервер сейчас недоступен, поэтому ответ из демо-режима.\n\n' + r.text;
@@ -244,5 +245,5 @@ const AICoach = (() => {
     return local(ctx, q);
   }
 
-  return { advise, remote: () => typeof AI_ENDPOINT === 'string' && !!AI_ENDPOINT };
+  return { advise, remote: () => !!AI_URL };
 })();

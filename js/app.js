@@ -429,9 +429,10 @@ ${fActive() ? `<button class="btn pri lgp" type="button" data-a="reset">Сбро
     if (a === 'pass') dislike(p, c, 0);
     if (a === 'report') reportSheet(p, c);
   });
+  /* сердце при лайке. При «Уменьшить анимации» (на Android её часто включают энергосбережение или «Убрать анимации») —
+     мягкая вспышка без движения, а не пропажа анимации */
   function burst(host, x, y) {
-    if (RM()) return;
-    const d = LG.el('div', 'burst', ic('heart'));
+    const d = LG.el('div', 'burst' + (RM() ? ' rm' : ''), ic('heart'));
     d.style.left = x + 'px';
     d.style.top = y + 'px';
     host.appendChild(d);
@@ -446,7 +447,7 @@ ${fActive() ? `<button class="btn pri lgp" type="button" data-a="reset">Сбро
       navPhoto();
       rasterNear();
     };
-    if (RM() || !c.isConnected) { done(); return; }
+    if (!c.isConnected) { done(); return; }
     LG.willChange(c, true);
     LG.anim(c, [{ transform: `translateX(${fromX}px) rotate(${fromX / 26}deg)`, opacity: 1 }, { transform: `translateX(${dir * w * 1.3}px) rotate(${dir * 18}deg)`, opacity: 0 }],
       { duration: 340, easing: 'cubic-bezier(.4,.1,.6,1)', fill: 'forwards' }).onfinish = done;
@@ -773,7 +774,7 @@ ${fActive() ? `<button class="btn pri lgp" type="button" data-a="reset">Сбро
 
   /* ---------- Жалоба и блокировка ---------- */
   function reportSheet(p, c, fromChat) {
-    const R = ['Фейковая анкета', 'Неприемлемые фото', 'Оскорбления или угрозы', 'Спам или реклама', 'Похоже на несовершеннолетнего', 'Другое'];
+    const R = ['Фейковая анкета', 'Неприемлемые фото', 'Оскорбления или угрозы', 'Спам или реклама', 'Мошенничество', 'Похоже на несовершеннолетнего', 'Другое'];
     openSheet(`Пожаловаться на ${esc(p.name)}`, `<p class="muted lead">${fem(p) ? 'Она' : 'Он'} не узнает о жалобе. Анкета сразу скроется из вашей ленты.</p>
 <div class="group">${R.map((r, i) => `<button class="row opt" type="button" data-r="${i}"><span class="grow">${r}</span>${chev()}</button>`).join('')}</div>
 <div class="group gap"><button class="row opt red" type="button" data-r="block">${ic('ban')}<span class="grow">Заблокировать</span></button></div>`);
@@ -781,7 +782,11 @@ ${fActive() ? `<button class="btn pri lgp" type="button" data-a="reset">Сбро
       const b = e.target.closest('[data-r]');
       if (!b) return;
       if (b.dataset.r === 'block') { block(p.id); closeSheet(); toast(`${p.name} ${fem(p) ? 'заблокирована' : 'заблокирован'}`); }
-      else { D.reports.push({ id: p.id, reason: R[b.dataset.r], at: Date.now() }); D.hidden.push(p.id); save(); closeSheet(); toast('Спасибо. Жалоба сохранена, анкета скрыта'); }
+      else {
+        D.reports.push({ id: p.id, reason: R[b.dataset.r], at: Date.now() }); D.hidden.push(p.id); save(); closeSheet(); toast('Спасибо. Жалоба отправлена модераторам, анкета скрыта');
+        const ch = fromChat && D.chats[p.id] ? D.chats[p.id].msgs.slice(-12).map((m) => ({ from: m.me ? 'author' : 'target', text: m.t, at: m.at })) : [];
+        toModeration('report', { reason: R[b.dataset.r], source: fromChat ? 'chat' : 'feed', target: { id: p.id, name: p.name, age: p.age, city: cityName(p.city), bio: p.bio, photo: p.ph[0] }, chat: ch });
+      }
       haptic('medium');
       if (c) flyOut(c, -1, 0);
       if (fromChat) go('chats');
@@ -1318,9 +1323,20 @@ ${locked && likesTab === 'in' ? `<button class="pbanner glass lgp" type="button"
 
   /* ---------- уведомления внутри приложения (демо) ---------- */
   let ac = null;
-  function unlockAudio() { if (ac || !S.nSound) return; try { const C = window.AudioContext || window.webkitAudioContext; ac = C ? new C() : null; } catch (e) {} }
+  /* Звук. AudioContext не создаём в момент лайка или мэтча: на Android это подвешивает экран (в профиле — 190 мс при замедлении ×6).
+     Он создаётся при первом звуке, уже после анимации баннера. */
+  function unlockAudio() {}
   function chime() {
-    if (!ac) return;
+    if (!S.nSound) return;
+    setTimeout(() => {
+      try {
+        if (!ac) { const C = window.AudioContext || window.webkitAudioContext; ac = C ? new C() : null; }
+        if (!ac) return;
+        if (ac.state === 'suspended') ac.resume().then(play, () => {}); else play();
+      } catch (e) {}
+    }, ac ? 300 : 700); // первый раз — после анимации баннера: создание AudioContext на Android занимает десятки мс
+  }
+  function play() {
     try {
       const t = ac.currentTime;
       [880, 1320].forEach((f, i) => { const o = ac.createOscillator(), gg = ac.createGain(); o.type = 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0, t + i * 0.09); gg.gain.linearRampToValueAtTime(0.12, t + i * 0.09 + 0.01); gg.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.25); o.connect(gg); gg.connect(ac.destination); o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.3); });
@@ -1471,6 +1487,7 @@ ${locked && likesTab === 'in' ? `<button class="pbanner glass lgp" type="button"
     haptic('medium');
     guardClose();
     renderFeed(true);
+    profileToModeration('edit');
   }
   function shrink(file) {
     return new Promise((res, rej) => {
@@ -1593,7 +1610,7 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
 <h3>О приложении</h3>
 <div class="group">
   <button class="row" type="button" id="ver"><span class="grow">Версия</span><span class="val">${APP_VERSION} · демо</span></button>
-  ${navr('sup', 'Поддержка', SUPPORT_URL ? 'написать' : 'не настроена')}
+  ${navr('sup', 'Поддержка', 'написать')}
 </div>
 <p class="note">Настройки сохраняются ${TG && tgv('6.9') ? 'в облаке Telegram и на устройстве' : 'на этом устройстве'}. Список городов — открытая база hflabs/city (население — оценка конца 2010-х).</p>`;
     box.scrollTop = st;
@@ -1632,10 +1649,7 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
     $('#rst').onclick = () => confirmSheet('Сбросить настройки?', 'Тема, стекло, шрифт, уведомления и город вернутся к значениям по умолчанию.', 'Сбросить', resetSettings);
     let vt = 0, vT = 0;
     $('#ver').onclick = () => { const n = performance.now(); vt = n - vT < 600 ? vt + 1 : 1; vT = n; if (vt >= 5) { vt = 0; diagSheet(); } };
-    $('#sup').onclick = () => {
-      if (!SUPPORT_URL) { toast('Ссылка поддержки ещё не настроена'); return; }
-      try { if (TG && /^https:\/\/t\.me\//.test(SUPPORT_URL)) TG.openTelegramLink(SUPPORT_URL); else if (TG) TG.openLink(SUPPORT_URL); else window.open(SUPPORT_URL, '_blank', 'noopener'); } catch (e) { toast('Не удалось открыть ссылку'); }
-    };
+    $('#sup').onclick = () => supportSheet();
   }
   /* Диагностика экрана: 5 нажатий на «Версия». Помогает понять, что сообщает телефон, если вёрстка снова съедет. */
   function diagSheet() {
@@ -1656,7 +1670,7 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
     $('#dgCopy').onclick = () => copyText(txt);
   }
   function clearData() {
-    ['data', 'filters', 'me', 'ai'].forEach((k) => store.del(k));
+    ['data', 'filters', 'me', 'ai', 'reg'].forEach((k) => store.del(k));
     AI = { ctx: null, picked: false, th: {} };
     RAS.forEach((u) => { if (String(u).startsWith('blob:')) URL.revokeObjectURL(u); });
     RAS.clear();
@@ -1666,6 +1680,7 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
     syncSave(); resetSearch(); cur = null; msgIn.value = '';
     renderFeed(); badges(); renderSettings(); guardClose();
     toast('Локальные данные очищены');
+    setTimeout(openReg, 300);
   }
   function resetSettings() {
     const wasFull = S.full;
@@ -1686,9 +1701,10 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
   const RENDER = { likes: renderLikes, chats: renderChats, profile: renderProfile, settings: renderSettings };
 
   /* ---------- Telegram: кнопка «Назад», безопасные зоны, подтверждение закрытия ---------- */
-  const isOpen = () => !!popP || SH.open || !!overlay;
+  const isOpen = () => !!popP || SH.open || !!overlay || (REG.open && REG.i > 0);
   function tgBack() { if (!TG || !tgv('6.1') || !TG.BackButton) return; try { isOpen() ? TG.BackButton.show() : TG.BackButton.hide(); } catch (e) {} }
   function backAction() {
+    if (REG.open) { if (popP || SH.open) { if (!closePop()) closeSheet(); return true; } if (REG.i > 0) { regGo(REG.i - 1); return true; } return false; }
     if (closePop()) return true;
     if (SH.open) { closeSheet(); return true; }
     if (overlay === 'chat' && vEl('chat').classList.contains('searching')) { closeSearch(); return true; }
@@ -1789,12 +1805,244 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
     });
   }
 
+  /* ---------- Связь с модерацией: жалобы, обращения, анкеты на проверку ----------
+     С API_BASE (config.js) — на свой сервер (папка server/), откуда их видит админка.
+     Без сервера — в «исходящие» на устройстве: админка на этом же сайте (…/admin/) показывает их в демо-режиме. */
+  const API = typeof API_BASE === 'string' && API_BASE ? API_BASE.replace(/\/+$/, '') : '';
+  const tgUser = () => (TG && TG.initDataUnsafe && TG.initDataUnsafe.user) || null;
+  const meCard = () => { const u = tgUser(); return { name: ME.name || (u && u.first_name) || 'Гость', tgId: u ? u.id : null, username: u && u.username ? u.username : '' }; };
+  function outbox(kind, data) {
+    const box = store.get('outbox', []);
+    box.push({ id: kind[0] + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind, at: Date.now(), from: meCard(), ...data });
+    store.set('outbox', box.slice(-150));
+  }
+  async function toModeration(kind, data) {
+    outbox(kind, data);
+    if (!API) return false;
+    try {
+      const r = await fetch(API + '/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: TG ? TG.initData : '', ...data }) });
+      return r.ok;
+    } catch (e) { return false; }
+  }
+  /* маленькие копии фото — для очереди модерации (не тянем полноразмерные снимки) */
+  function smallPhoto(src, max = 320) {
+    return new Promise((res) => {
+      const im = new Image();
+      im.onload = () => { try { const k = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, (im.width * k) | 0); c.height = Math.max(1, (im.height * k) | 0); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.74)); } catch (e) { res(''); } };
+      im.onerror = () => res('');
+      im.src = src;
+    });
+  }
+  async function profileToModeration(change) {
+    const photos = (await Promise.all(ME.photos.slice(0, 3).map((s) => smallPhoto(s)))).filter(Boolean);
+    toModeration('profile', { change, profile: { name: ME.name, age: ME.age, g: ME.g || '', city: cityName(S.city), job: ME.job || '', bio: ME.bio || '', tags: ME.tags, photos } });
+  }
+  function supportSheet(topic) {
+    const T = ['Вопрос', 'Не работает', 'Жалоба на пользователя', 'Оплата', 'Обжаловать блокировку', 'Другое'];
+    let tp = T.includes(topic) ? topic : T[0];
+    openSheet('Поддержка', `<p class="muted lead">Опишите, что случилось. Обращение получат модераторы, ответ придёт в чат с ботом.</p>
+<div class="chips" id="supT" role="radiogroup" aria-label="Тема">${T.map((t) => `<button class="chip lgp${t === tp ? ' on' : ''}" type="button" role="radio" aria-checked="${t === tp}" data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+<div class="group gap"><label class="field"><span>Сообщение</span><textarea id="supTx" rows="5" maxlength="1000" placeholder="Например: не загружается фото в анкете"></textarea></label></div>
+${SUPPORT_URL ? `<div class="group gap"><button class="row" type="button" id="supLink">${ic('message-circle')}<span class="grow">Написать в Telegram</span>${chev()}</button></div>` : ''}`,
+    '<button class="btn pri w lgp" type="button" id="supGo">Отправить</button>', { cls: 'tall' });
+    $('#supT').onclick = (e) => { const b = e.target.closest('[data-t]'); if (!b) return; tp = b.dataset.t; $$('#supT .chip').forEach((c) => { const on = c === b; c.classList.toggle('on', on); c.setAttribute('aria-checked', on); }); hapticSel(); };
+    const l = $('#supLink');
+    if (l) l.onclick = () => { try { if (TG && /^https:\/\/t\.me\//.test(SUPPORT_URL)) TG.openTelegramLink(SUPPORT_URL); else if (TG) TG.openLink(SUPPORT_URL); else window.open(SUPPORT_URL, '_blank', 'noopener'); } catch (e) { toast('Не удалось открыть ссылку'); } };
+    $('#supGo').onclick = () => {
+      const t = $('#supTx').value.trim();
+      if (t.length < 10) { hapticNote('error'); toast('Опишите подробнее — хотя бы пару слов'); $('#supTx').focus(); return; }
+      toModeration('support', { topic: tp, text: t.slice(0, 1000) });
+      closeSheet();
+      haptic('medium');
+      toast('Обращение отправлено модераторам');
+    };
+  }
+
+  /* сервер: «был в сети» — для статистики админки; бан от модератора — экран блокировки с обжалованием */
+  async function serverHello() {
+    if (!API || !TG || !TG.initData) return;
+    const post = (path) => fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: TG.initData }) });
+    post('/seen').catch(() => {});
+    try {
+      const j = await (await post('/me')).json();
+      if (!j || !j.banned) return;
+      const el = LG.el('div', 'reg', `<div class="reg-stage"><section class="reg-step"><div class="reg-hello"><span class="logo">${ic('ban')}</span><h1>Аккаунт заблокирован</h1><p class="sub">${j.until === -1 ? 'Блокировка бессрочная.' : 'До ' + new Date(j.until).toLocaleString('ru-RU') + '.'}${j.reason ? ' Причина: ' + esc(j.reason) + '.' : ''} Если это ошибка — напишите модераторам.</p><button class="btn pri w lgp" type="button" id="banAppeal">Обжаловать</button></div></section></div>`);
+      el.setAttribute('role', 'alertdialog');
+      app.appendChild(el);
+      $('#banAppeal').onclick = () => supportSheet('Обжаловать блокировку');
+    } catch (e) {}
+  }
+
+  /* ---------- Регистрация: при первом входе, по шагам; «Пропустить» — для разработчика (ALLOW_SKIP_REG в config.js) ---------- */
+  const REG = { open: false, i: 0, el: null, R: null };
+  const regSteps = ['hello', 'name', 'age', 'gender', 'seek', 'city', 'photos', 'tags', 'bio'];
+  const ALLOW_SKIP = typeof ALLOW_SKIP_REG === 'undefined' ? true : !!ALLOW_SKIP_REG;
+  function openReg() {
+    const u = tgUser();
+    REG.R = { adult: false, rules: false, name: (ME.name || (u && u.first_name) || '').slice(0, 30), age: ME.age || '', g: ME.g || '', seek: '', city: 0, cq: '', photos: ME.photos.filter((s) => !String(s).startsWith('data:image/svg')), tags: ME.tags.slice(), bio: ME.bio || '' };
+    const el = (REG.el = LG.el('div', 'reg', `<div class="reg-top"><button class="cbtn glass lgp" type="button" id="regBack" aria-label="Назад" title="Назад">${ic('chevron-left')}</button><div class="reg-prog" role="progressbar" aria-label="Шаг регистрации" aria-valuemin="1" aria-valuemax="${regSteps.length}"><i></i></div>${ALLOW_SKIP ? '<button class="reg-skip lgp" type="button" id="regSkip">Пропустить</button>' : ''}</div><div class="reg-stage"></div><div class="reg-foot"><p class="reg-err" role="alert"></p><button class="btn pri w lgp" type="button" id="regNext">Далее</button></div>`));
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', 'Регистрация');
+    app.appendChild(el);
+    REG.open = true;
+    REG.i = 0;
+    $('#regNext').onclick = regNext;
+    $('#regBack').onclick = () => regGo(REG.i - 1);
+    const sk = $('#regSkip');
+    if (sk) sk.onclick = () => { store.set('reg', { done: 1, skipped: 1, at: Date.now() }); haptic(); closeReg(); };
+    regGo(0, true);
+    tgBack();
+  }
+  const regP = () => REG.R;
+  function regHTML(k) {
+    const R = regP();
+    const opt = (key, v, label) => `<button class="reg-opt lgp${R[key] === v ? ' on' : ''}" type="button" data-${key}="${v}" aria-pressed="${R[key] === v}" data-grow="1.04"><span class="grow">${label}</span>${ic('check', 'reg-ck')}</button>`;
+    if (k === 'hello') return `<div class="reg-hello"><span class="logo">${ic('heart', 'fill')}</span><h1>${esc(APP_NAME)}</h1><p class="sub">Знакомства прямо в Telegram. Анкета займёт минуту — дальше лента, пары и чаты.</p>
+<div class="group reg-checks"><div class="row"><span class="grow" id="l-adult">Мне исполнилось 18 лет</span><span class="swh" data-r="adult" aria-labelledby="l-adult"></span></div>
+<div class="row"><span class="grow" id="l-rules">Принимаю <button class="lnk" type="button" id="regRules">правила сообщества</button></span><span class="swh" data-r="rules" aria-labelledby="l-rules"></span></div></div></div>`;
+    if (k === 'name') return `<h1>Как вас зовут?</h1><p class="sub">Так вас увидят в ленте. Фамилию можно не писать.</p><input class="reg-in" id="regName" type="text" maxlength="30" autocomplete="given-name" enterkeyhint="next" placeholder="Имя" aria-label="Имя" value="${esc(R.name)}">`;
+    if (k === 'age') return `<h1>Сколько вам лет?</h1><p class="sub">Возраст будет в анкете. Только для тех, кому есть 18.</p><input class="reg-in" id="regAge" type="text" inputmode="numeric" maxlength="2" enterkeyhint="next" placeholder="Возраст" aria-label="Возраст" value="${esc(R.age)}">`;
+    if (k === 'gender') return `<h1>Вы</h1><p class="sub">Это видно в анкете.</p><div class="reg-opts">${opt('g', 'f', 'Девушка')}${opt('g', 'm', 'Парень')}</div>`;
+    if (k === 'seek') return `<h1>Кого показывать?</h1><p class="sub">Можно поменять потом в фильтрах ленты.</p><div class="reg-opts">${opt('seek', 'f', 'Девушек')}${opt('seek', 'm', 'Парней')}${opt('seek', 'all', 'Всех')}</div>`;
+    if (k === 'city') return `<h1>Ваш город</h1><p class="sub">Покажем людей рядом. Расстояние округляется — точного места никто не увидит.</p><label class="sfield glass flat reg-cq">${ic('search')}<input id="regCq" type="search" placeholder="Город России" aria-label="Поиск города" autocomplete="off" enterkeyhint="search" value="${esc(R.cq)}"></label><div class="reg-cities" id="regCities" role="listbox" aria-label="Города"></div>`;
+    if (k === 'photos') return `<h1>Добавьте фото</h1><p class="sub">От 1 до 3. Лучше всего — где хорошо видно лицо. Первое станет главным.</p><div class="reg-ph" id="regPh"></div><input type="file" id="regFile" accept="image/*" hidden>`;
+    if (k === 'tags') return `<h1>Что вам интересно?</h1><p class="sub">Хотя бы один интерес — по ним вас найдут единомышленники.</p><div id="regTags"></div>`;
+    if (k === 'bio') return `<h1>Пара слов о себе</h1><p class="sub">Необязательно, но с описанием пишут чаще. Без ссылок и контактов.</p><textarea class="reg-in reg-ta" id="regBio" maxlength="300" rows="5" aria-label="О себе" placeholder="Например: люблю горы, кофе и долгие прогулки по городу">${esc(R.bio)}</textarea><p class="reg-n" id="regBioN"></p>`;
+    return '';
+  }
+  function regBind(k, sec) {
+    const R = regP();
+    if (k === 'hello') {
+      $$('.swh', sec).forEach((h) => new LG.GlassSwitch(h, { checked: !!R[h.dataset.r], onChange: (v) => { R[h.dataset.r] = v; regErr(''); } }));
+      $('#regRules', sec).onclick = () => openSheet('Правила сообщества', `<div class="group">${[['Только 18+', 'Анкеты младше 18 лет удаляются сразу'], ['Настоящие фото', 'Свои снимки, где видно лицо'], ['Уважение', 'Без оскорблений, угроз и давления'], ['Без рекламы и спама', 'Ссылки, контакты и продажи в анкете запрещены'], ['Без мошенничества', 'Никогда не переводите деньги незнакомым людям'], ['Жалобы', 'Модераторы проверяют каждую и могут заблокировать аккаунт']].map(([a, b]) => `<div class="row"><span class="grow">${a}<small>${b}</small></span></div>`).join('')}</div>`, '<button class="btn pri w lgp" type="button" data-c>Понятно</button>');
+    }
+    const enter = (inp) => inp && inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); regNext(); } });
+    if (k === 'name') { const i = $('#regName', sec); i.oninput = () => { R.name = i.value; regErr(''); }; enter(i); }
+    if (k === 'age') { const i = $('#regAge', sec); i.oninput = () => { R.age = i.value.replace(/\D/g, '').slice(0, 2); if (i.value !== R.age) i.value = R.age; regErr(''); }; enter(i); }
+    if (k === 'gender' || k === 'seek') {
+      const key = k === 'gender' ? 'g' : 'seek';
+      sec.onclick = (e) => {
+        const b = e.target.closest(`[data-${key}]`);
+        if (!b) return;
+        R[key] = b.dataset[key];
+        $$('.reg-opt', sec).forEach((x) => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+        hapticSel();
+        regErr('');
+        setTimeout(() => { if (REG.open && regSteps[REG.i] === k) regNext(); }, 280);
+      };
+    }
+    if (k === 'city') {
+      const inp = $('#regCq', sec), box = $('#regCities', sec);
+      const draw = () => {
+        const q = NORM(R.cq.trim());
+        const L = (q ? CITIES.filter((c) => c.k.includes(q) || c.kn.includes(q) || c.kr.includes(q)) : CITIES.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))).slice(0, 40);
+        if (!q && R.city && !L.some((c) => c.id === R.city) && CMAP.has(R.city)) L.unshift(CMAP.get(R.city));
+        box.innerHTML = L.length ? L.map((c) => `<button class="crow" type="button" role="option" data-id="${c.id}" aria-selected="${c.id === R.city}"><span class="grow"><b class="ell">${esc(c.name)}</b><small class="ell">${esc(c.reg)}</small></span>${c.id === R.city ? ic('check', 'ok') : ''}</button>`).join('') : '<p class="muted reg-none">Такого города нет в списке</p>';
+      };
+      inp.addEventListener('input', debounce(() => { R.cq = inp.value; draw(); }, 120));
+      box.onclick = (e) => { const b = e.target.closest('[data-id]'); if (!b) return; R.city = +b.dataset.id; hapticSel(); regErr(''); draw(); };
+      draw();
+    }
+    if (k === 'photos') {
+      const box = $('#regPh', sec), file = $('#regFile', sec);
+      const draw = () => { box.innerHTML = [0, 1, 2].map((i) => (R.photos[i] ? `<div class="pt"><img src="${R.photos[i]}" alt="Фото ${i + 1}">${i ? '' : '<span class="mn glass photo">Главное</span>'}<button class="del cbtn glass photo lgp" type="button" data-del="${i}" aria-label="Удалить фото ${i + 1}">${ic('x')}</button></div>` : `<button class="pt add lgp" type="button" data-add aria-label="Добавить фото">${ic('image-plus')}<span>${i ? 'Ещё фото' : 'Добавить'}</span></button>`)).join(''); };
+      box.onclick = (e) => { const d = e.target.closest('[data-del]'); if (d) { R.photos.splice(+d.dataset.del, 1); haptic(); draw(); return; } if (e.target.closest('[data-add]')) file.click(); };
+      file.onchange = async () => { const f = file.files && file.files[0]; file.value = ''; if (!f) return; try { R.photos.push(await shrink(f)); R.photos = R.photos.slice(0, 3); regErr(''); haptic(); draw(); } catch (e) { toast('Не удалось открыть это фото'); } };
+      draw();
+    }
+    if (k === 'tags') interestsPicker($('#regTags', sec), { selected: R.tags, limit: MAX_INTERESTS, search: true, pfx: 'r', onChange: (t) => { R.tags = t; regErr(''); } });
+    if (k === 'bio') { const t = $('#regBio', sec), n = $('#regBioN', sec); const upd = () => { n.textContent = `${t.value.length} / 300`; }; t.oninput = () => { R.bio = t.value; upd(); regErr(''); }; upd(); }
+  }
+  function regErr(m) {
+    const e = REG.el && $('.reg-err', REG.el);
+    if (!e) return;
+    e.textContent = m;
+    if (m) { hapticNote('error'); LG.anim($('#regNext'), [{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' }, { transform: 'translateX(7px)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(0)' }], { duration: 360, easing: 'ease-out' }); }
+  }
+  /* проверка шага: текст ошибки или пусто */
+  function regCheck(k) {
+    const R = regP();
+    if (k === 'hello') return !R.adult ? 'Подтвердите, что вам есть 18 лет' : !R.rules ? 'Примите правила сообщества' : '';
+    if (k === 'name') { const n = R.name.trim(); return n.length < 2 ? 'Имя — хотя бы 2 буквы' : /https?:|www\.|@|\d{3,}/i.test(n) ? 'В имени не должно быть ссылок, @ и номеров' : ''; }
+    if (k === 'age') { const a = +R.age; return !a ? 'Укажите возраст' : a < 18 ? 'Регистрация — только с 18 лет' : a > 99 ? 'Проверьте возраст' : ''; }
+    if (k === 'gender') return R.g ? '' : 'Выберите вариант';
+    if (k === 'seek') return R.seek ? '' : 'Выберите, кого показывать';
+    if (k === 'city') return CMAP.has(R.city) ? '' : 'Выберите город из списка';
+    if (k === 'photos') return R.photos.length ? '' : 'Добавьте хотя бы одно фото';
+    if (k === 'tags') return R.tags.length ? '' : 'Выберите хотя бы один интерес';
+    if (k === 'bio') return /https?:|www\.|t\.me|@[a-z0-9_]{3,}|\+?\d[\d\s()-]{8,}/i.test(R.bio) ? 'Уберите ссылки и контакты из описания' : '';
+    return '';
+  }
+  function regNext() {
+    if (!REG.open) return;
+    const k = regSteps[REG.i], m = regCheck(k);
+    if (m) { regErr(m); return; }
+    haptic();
+    if (REG.i === regSteps.length - 1) return regFinish();
+    regGo(REG.i + 1);
+  }
+  function regGo(i, first) {
+    if (!REG.open || i < 0 || i >= regSteps.length) return;
+    const dir = i >= REG.i ? 1 : -1;
+    REG.i = i;
+    const k = regSteps[i], stage = $('.reg-stage', REG.el);
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const old = $('.reg-step:not(.out)', stage);
+    const sec = LG.el('section', 'reg-step reg-' + k, regHTML(k));
+    stage.appendChild(sec);
+    regBind(k, sec);
+    regErr('');
+    $('.reg-prog i', REG.el).style.transform = `scaleX(${((i + 1) / regSteps.length).toFixed(3)})`;
+    $('.reg-prog', REG.el).setAttribute('aria-valuenow', i + 1);
+    $('#regBack').style.visibility = i ? 'visible' : 'hidden';
+    $('#regNext').textContent = i === 0 ? 'Создать анкету' : i === regSteps.length - 1 ? 'Готово' : 'Далее';
+    if (old) {
+      old.classList.add('out');
+      if (first || RM()) old.remove();
+      else LG.anim(old, [{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${-26 * dir}%)`, opacity: 0 }], { duration: 300, easing: PUSH, fill: 'forwards' }).onfinish = () => old.remove();
+    }
+    if (!first) LG.anim(sec, [{ transform: `translateX(${34 * dir}%)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 420, easing: PUSH });
+    tgBack();
+  }
+  function regFinish() {
+    const R = regP();
+    ME = { ...ME, name: R.name.trim(), age: String(+R.age), g: R.g, photos: R.photos.slice(0, 3), tags: R.tags.slice(0, MAX_INTERESTS), bio: R.bio.trim() };
+    store.set('me', ME);
+    S.city = R.city;
+    saveSettings();
+    F = { ...F, gender: R.seek };
+    store.set('filters', F);
+    store.set('reg', { done: 1, at: Date.now() });
+    draft = null;
+    TABKEY.profile = null;
+    renderFeed();
+    badges();
+    hapticNote('success');
+    closeReg();
+    setTimeout(() => toast(`Анкета готова, ${ME.name}! Добро пожаловать`), 380);
+    profileToModeration('new');
+  }
+  function closeReg() {
+    const el = REG.el;
+    REG.open = false;
+    REG.el = null;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    tgBack();
+    if (!el) return;
+    el.style.pointerEvents = 'none';
+    if (RM()) { el.remove(); return; }
+    LG.anim(el, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.04)' }], { duration: 360, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' }).onfinish = () => el.remove();
+  }
+
   /* ---------- запуск ---------- */
   renderFeed();
   badges();
   syncSend();
   setTimeout(prerender, 1400);
   setTimeout(() => { [...D.likedMe.map((x) => x[0]), ...Object.keys(D.matches).map(Number)].forEach((id) => { const p = byId(id); p && thumb(p); }); }, 900);
+  if (!store.get('reg', null)) openReg(); // первый вход — регистрация
+  serverHello();
   setTimeout(() => { $('#splash').classList.add('off'); }, MOBILE_TG ? 420 : 220);
   window.__omReady = true; // страховка запуска в index.html больше не нужна
   window.__om = { tabbar, go, openChat, openCity, premiumSheet, filtersSheet, showMatch, notify, openAI, byId, get state() { return { view, overlay, D, F, S, ME, AI }; } };
