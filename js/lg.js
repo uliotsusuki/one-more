@@ -1402,12 +1402,17 @@
       if (prev && prev.parentNode === this.items) {
         if (anim) {
           prev.style.pointerEvents = 'none';
-          LG.anim(prev, [{ opacity: 1 }, { opacity: 0, filter: 'blur(6px)' }], { duration: 130, easing: 'ease-in', fill: 'forwards' }).onfinish = () => {
+          const out = LG.anim(prev, [{ opacity: 1 }, { opacity: 0, filter: 'blur(6px)' }], { duration: 130, easing: 'ease-in', fill: 'forwards' });
+          out.onfinish = () => {
             if (prev !== p.el && prev.parentNode === this.items) prev.remove();
+            // анимация с fill: forwards остаётся на элементе и после удаления: без cancel() кнопка,
+            // вернувшаяся позже (поиск → обычная шапка), снова становилась невидимой
+            if (prev !== p.el) out.cancel();
           };
         } else prev.remove();
       }
       if (el) {
+        if (el.getAnimations) el.getAnimations().forEach((x) => x.cancel()); // ни одной «застывшей» анимации исчезновения
         el.style.pointerEvents = '';
         el.classList.add('lq-item');
         if (el.parentNode !== this.items) this.items.appendChild(el);
