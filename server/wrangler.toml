@@ -1,0 +1,23 @@
+# Cloudflare Worker One More: AI-помощник, жалобы, поддержка, модерация, рассылки.
+# Секреты (не в этом файле!):
+#   npx wrangler secret put BOT_TOKEN          — токен бота от @BotFather
+#   npx wrangler secret put ADMIN_KEY          — ключ владельца для входа в админку (любая длинная случайная строка)
+#   npx wrangler secret put ANTHROPIC_API_KEY  — ключ Claude для AI-помощника (необязательно)
+name = "one-more-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Хранилище: npx wrangler kv namespace create DB — и вставьте выданный id сюда
+[[kv_namespaces]]
+binding = "DB"
+id = "ВСТАВЬТЕ_ID_ИЗ_KV_NAMESPACE_CREATE"
+
+# Рассылки по расписанию и порциями — раз в минуту
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+# Откуда разрешены запросы (мини-приложение и админка). Несколько — через запятую.
+ALLOWED_ORIGIN = "https://uliotsusuki.github.io"
+ADMIN_NAME = "Владелец"

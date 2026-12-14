@@ -1858,6 +1858,21 @@ ${SUPPORT_URL ? `<div class="group gap"><button class="row" type="button" id="su
     };
   }
 
+  /* сервер: «был в сети» — для статистики админки; бан от модератора — экран блокировки с обжалованием */
+  async function serverHello() {
+    if (!API || !TG || !TG.initData) return;
+    const post = (path) => fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ initData: TG.initData }) });
+    post('/seen').catch(() => {});
+    try {
+      const j = await (await post('/me')).json();
+      if (!j || !j.banned) return;
+      const el = LG.el('div', 'reg', `<div class="reg-stage"><section class="reg-step"><div class="reg-hello"><span class="logo">${ic('ban')}</span><h1>Аккаунт заблокирован</h1><p class="sub">${j.until === -1 ? 'Блокировка бессрочная.' : 'До ' + new Date(j.until).toLocaleString('ru-RU') + '.'}${j.reason ? ' Причина: ' + esc(j.reason) + '.' : ''} Если это ошибка — напишите модераторам.</p><button class="btn pri w lgp" type="button" id="banAppeal">Обжаловать</button></div></section></div>`);
+      el.setAttribute('role', 'alertdialog');
+      app.appendChild(el);
+      $('#banAppeal').onclick = () => supportSheet('Обжаловать блокировку');
+    } catch (e) {}
+  }
+
   /* ---------- Регистрация: при первом входе, по шагам; «Пропустить» — для разработчика (ALLOW_SKIP_REG в config.js) ---------- */
   const REG = { open: false, i: 0, el: null, R: null };
   const regSteps = ['hello', 'name', 'age', 'gender', 'seek', 'city', 'photos', 'tags', 'bio'];
@@ -2027,6 +2042,7 @@ ${SUPPORT_URL ? `<div class="group gap"><button class="row" type="button" id="su
   setTimeout(prerender, 1400);
   setTimeout(() => { [...D.likedMe.map((x) => x[0]), ...Object.keys(D.matches).map(Number)].forEach((id) => { const p = byId(id); p && thumb(p); }); }, 900);
   if (!store.get('reg', null)) openReg(); // первый вход — регистрация
+  serverHello();
   setTimeout(() => { $('#splash').classList.add('off'); }, MOBILE_TG ? 420 : 220);
   window.__omReady = true; // страховка запуска в index.html больше не нужна
   window.__om = { tabbar, go, openChat, openCity, premiumSheet, filtersSheet, showMatch, notify, openAI, byId, get state() { return { view, overlay, D, F, S, ME, AI }; } };

@@ -1,8 +1,10 @@
-/* Проверка прокси без обращения к Claude: сеть подменена, смотрим запрос и разбор ответа.
+/* Проверка AI-помощника без обращения к Claude: сеть подменена, смотрим запрос и разбор ответа.
    Запуск: npm install && npm test */
 import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
-import worker, { checkInitData, buildMessages } from './src/index.js';
+import worker from './src/index.js';
+import { checkInitData } from './src/tg.js';
+import { buildMessages } from './src/ai.js';
 
 const BOT = '123456:TEST-token';
 const env = { ANTHROPIC_API_KEY: 'sk-ant-test', BOT_TOKEN: BOT, ALLOWED_ORIGIN: 'https://uliotsusuki.github.io' };
@@ -69,4 +71,5 @@ res = await worker.fetch(req(body), env);
 assert.equal(res.status, 200);
 assert.match((await res.json()).reply, /не могу/);
 
-console.log('ai-proxy: все проверки пройдены');
+console.log('AI: все проверки пройдены');
+await import('./test-moderation.mjs');
