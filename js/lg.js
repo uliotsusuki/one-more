@@ -1056,6 +1056,155 @@
   }
   LG.MorphPanel = MorphPanel;
 
+  /* ---------- баннер уведомления (iOS 27): капля выходит из «островка» вверху экрана и разворачивается ----------
+     from() — островок {cx, y, w, h}, to() — карточка {cx, y, w}; высота — по содержимому.
+     Тап — onTap; смахнуть вверх — убрать (капля уходит обратно в островок); вниз — резиновое сопротивление.
+     Сам скрывается через opts.ms; пока палец на баннере, таймер стоит. */
+  class IslandBanner {
+    constructor(host, opts) {
+      this.opts = opts;
+      const el = (this.el = LG.el('div', 'iban glass strong'));
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
+      if (opts.label) el.setAttribute('aria-label', opts.label);
+      const c = (this.content = LG.el('div', 'iban-c'));
+      this.inner = opts.content;
+      c.appendChild(opts.content);
+      el.appendChild(c);
+      host.appendChild(el);
+      const t = opts.to();
+      c.style.width = t.w + 'px';
+      t.h = Math.ceil(c.offsetHeight);
+      t.r = Math.min(opts.radius || 28, t.h / 2);
+      c.style.height = t.h + 'px';
+      this.to = t;
+      const f = (this.from = opts.from());
+      this.y = new Spring(f.y, 0.56, 0.7, 0.05);
+      this.w = new Spring(f.w, 0.5, 0.74, 0.05);
+      this.h = new Spring(f.h, 0.56, 0.72, 0.05);
+      this.off = 0;
+      this.closing = false;
+      this._go(t);
+      LG.willChange(el, true);
+      LG.anim(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+      LG.anim(this.inner, [{ opacity: 0, filter: 'blur(6px)', transform: 'scale(.9)' }, { opacity: 1, filter: 'blur(0px)', transform: 'scale(1)' }],
+        { duration: 320, delay: 120, easing: 'cubic-bezier(.2,.85,.25,1)', fill: 'backwards' });
+      this.render();
+      animate(this);
+      this._bind();
+      this._arm();
+    }
+    _go(t) {
+      this.y.target = t.y + this.off;
+      this.w.target = t.w;
+      this.h.target = t.h;
+    }
+    _arm() {
+      clearTimeout(this.tm);
+      if (this.opts.ms) this.tm = setTimeout(() => this.close(), this.opts.ms);
+    }
+    _bind() {
+      const el = this.el;
+      el.addEventListener('pointerdown', (e) => {
+        if (this.closing || (e.pointerType === 'mouse' && e.button)) return;
+        const now = performance.now();
+        this.d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: now, lt: now, ly: e.clientY, v: 0, moved: false };
+        clearTimeout(this.tm);
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        el.classList.add('down');
+      });
+      el.addEventListener('pointermove', (e) => {
+        const d = this.d;
+        if (!d || e.pointerId !== d.id) return;
+        const dy = e.clientY - d.y0;
+        if (!d.moved && Math.hypot(dy, e.clientX - d.x0) > 8) d.moved = true;
+        if (!d.moved) return;
+        const now = performance.now();
+        d.v = (e.clientY - d.ly) / Math.max(1, now - d.lt);
+        d.ly = e.clientY;
+        d.lt = now;
+        this.off = dy < 0 ? dy : rubber(dy, 160, 0.5);
+        this.y.snap(this.to.y + this.off);
+        animate(this);
+      });
+      const end = (e, cancel) => {
+        const d = this.d;
+        if (!d || e.pointerId !== d.id) return;
+        this.d = null;
+        el.classList.remove('down');
+        if (!cancel && !d.moved && performance.now() - d.t0 < 700) return this.tap();
+        if (!cancel && d.moved && (this.off < -26 || d.v < -0.35)) {
+          this.y.v = Math.min(0, d.v) * 1000;
+          return this.close();
+        }
+        this.off = 0;
+        this._go(this.to);
+        animate(this);
+        this._arm();
+      };
+      el.addEventListener('pointerup', (e) => end(e, false));
+      el.addEventListener('pointercancel', (e) => end(e, true));
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.tap(); }
+        if (e.key === 'Escape') this.close();
+      });
+    }
+    tap() {
+      if (this.closing) return;
+      LG.haptic('light');
+      const f = this.opts.onTap;
+      this.close(true);
+      if (f) f();
+    }
+    close(fast) {
+      if (this.closing) return;
+      this.closing = true;
+      clearTimeout(this.tm);
+      this.off = 0;
+      for (const s of [this.y, this.w, this.h]) s.set(fast ? 0.3 : 0.42, 0.92);
+      this._go(this.from);
+      this.el.style.pointerEvents = 'none';
+      LG.anim(this.inner, [{ opacity: 1, filter: 'blur(0px)' }, { opacity: 0, filter: 'blur(5px)' }], { duration: 140, easing: 'ease-in', fill: 'forwards' });
+      LG.anim(this.el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: fast ? 40 : 170, easing: 'ease-in', fill: 'forwards' });
+      animate(this);
+      this.kill = setTimeout(() => this._remove(), 900);
+      if (this.opts.onClose) this.opts.onClose();
+    }
+    _remove() {
+      clearTimeout(this.kill);
+      this.dead = true;
+      if (this.el.isConnected) this.el.remove();
+    }
+    tick(dt) {
+      if (this.dead) return false;
+      const S = [this.y, this.w, this.h];
+      for (const s of S) s.step(dt);
+      this.render();
+      const done = S.every((s) => Math.abs(s.x - s.target) < 0.5 && Math.abs(s.v) < 6);
+      if (this.closing && done) {
+        this._remove();
+        return false;
+      }
+      if (done && !this.d) LG.willChange(this.el, false);
+      return !done || !!this.d;
+    }
+    render() {
+      const s = this.el.style;
+      const t = this.to;
+      const f = this.from;
+      const w = Math.max(1, this.w.x);
+      const h = Math.max(1, this.h.x);
+      s.transform = `translate(${(t.cx - w / 2).toFixed(2)}px,${this.y.x.toFixed(2)}px)`;
+      s.width = w.toFixed(2) + 'px';
+      s.height = h.toFixed(2) + 'px';
+      const k = clamp((w * h - f.w * f.h) / Math.max(1, t.w * t.h - f.w * f.h), 0, 1);
+      const full = Math.min(w, h) / 2;
+      s.borderRadius = Math.min(full, full + (t.r - full) * Math.pow(k, 0.6)).toFixed(2) + 'px';
+      this.content.style.transform = `translate(${((w - t.w) / 2).toFixed(2)}px,${((h - t.h) / 2).toFixed(2)}px)`;
+    }
+  }
+  LG.IslandBanner = IslandBanner;
+
   /* ---------- жидкая панель: группы-капсулы, которые сливаются и отрываются друг от друга ----------
      Используется в шапке и поле ввода диалога (обычный режим ↔ поиск).
      state: [{key, l, r, el}] — el показывается внутри своей капсулы. */
