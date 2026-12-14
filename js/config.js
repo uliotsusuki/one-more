@@ -1,6 +1,6 @@
 /* Общие константы приложения. Название меняется только здесь. */
 const APP_NAME = 'One More';
-const APP_VERSION = '3.1.0'; // меняйте вместе с ?v= у файлов в index.html
+const APP_VERSION = '3.2.0'; // меняйте вместе с ?v= у файлов в index.html
 /* Ссылка на поддержку, например 'https://t.me/your_support'. Пусто — пункт покажет «не настроена». */
 const SUPPORT_URL = '';
 /* Адрес своего сервера (папка server/, Cloudflare Worker), например 'https://one-more-api.<имя>.workers.dev'.

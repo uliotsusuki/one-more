@@ -204,7 +204,7 @@ const AICoach = (() => {
     return { text: r.text, sug: (r.sug || []).slice(0, 3), demo: true };
   }
 
-  /* ---------- свой сервер (ai-proxy/) ---------- */
+  /* ---------- свой сервер (server/) ---------- */
   const AI_URL = typeof API_BASE === 'string' && API_BASE ? API_BASE.replace(/\/+$/, '') + '/ai' : '';
   async function remote(ctx, q, history) {
     const ac = new AbortController();

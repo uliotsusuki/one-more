@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Liquid Glass — iOS 27 UI</title>
+  <meta name="theme-color" content="#d9dade">
+  <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="page">
+    <section class="intro">
+      <p class="eyebrow">iOS 27 · Liquid Glass</p>
+      <h1>Жидкое стекло<br>в&nbsp;браузере</h1>
+      <p class="lead">Симулятор iPhone с&nbsp;живыми элементами интерфейса: тумблеры превращаются в&nbsp;линзу, кнопки навигационной панели перетекают друг в&nbsp;друга, как капли.</p>
+      <ul class="hints">
+        <li><span class="dot"></span><span><b>Навбар</b> — откройте товар, нажмите «Add», затем «+». Кнопки сжимаются, вытягиваются и&nbsp;отрываются с&nbsp;жидкой перемычкой.</span></li>
+        <li><span class="dot"></span><span><b>Тумблеры</b> — иконка профиля → Settings. Нажмите или потяните бегунок.</span></li>
+        <li><span class="dot"></span><span><b>Кнопки</b> — удерживайте любую стеклянную кнопку и&nbsp;поведите пальцем.</span></li>
+      </ul>
+      <div class="speed">
+        <span>Скорость анимаций</span>
+        <div class="seg" role="radiogroup">
+          <button type="button" data-ts="1" class="on">1×</button>
+          <button type="button" data-ts="0.25">¼×</button>
+          <button type="button" data-ts="0.1">⅒×</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage" aria-label="iPhone simulator">
+      <div class="device-wrap">
+        <div class="device">
+          <span class="hw hw-action"></span><span class="hw hw-vol1"></span><span class="hw hw-vol2"></span><span class="hw hw-power"></span>
+          <div class="screen">
+            <div id="views" class="views"></div>
+            <div class="top-edge"></div>
+            <div class="scroll-edge"></div>
+            <div id="toolbar" class="toolbar-host"></div>
+            <div class="statusbar">
+              <span class="sb-time">9:41</span>
+              <span class="sb-right">
+                <svg class="sb-signal" viewBox="0 0 18 12" aria-hidden="true"><rect x="0" y="7.5" width="3.2" height="4.5" rx="1"/><rect x="4.9" y="5.2" width="3.2" height="6.8" rx="1"/><rect x="9.8" y="2.7" width="3.2" height="9.3" rx="1"/><rect x="14.7" y="0" width="3.2" height="12" rx="1"/></svg>
+                <svg class="sb-wifi" viewBox="0 0 17 12" aria-hidden="true"><path d="M8.5 2.3c2.4 0 4.6.9 6.3 2.5.2.2.5.2.6 0l1.2-1.2c.2-.2.2-.5 0-.6A11.3 11.3 0 0 0 .4 3c-.2.1-.2.4 0 .6l1.2 1.2c.2.2.4.2.6 0a9 9 0 0 1 6.3-2.5zm0 3.9c1.3 0 2.6.5 3.6 1.4.2.2.4.2.6 0l1.2-1.2c.2-.2.2-.5 0-.6a7.6 7.6 0 0 0-10.8 0c-.2.1-.2.4 0 .6l1.2 1.2c.2.2.4.2.6 0 1-.9 2.3-1.4 3.6-1.4zm2.3 2.6c.2-.2.2-.5 0-.6a3.4 3.4 0 0 0-4.6 0c-.2.1-.2.4 0 .6l2 2c.2.2.4.2.6 0z"/></svg>
+                <svg class="sb-plane" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15.6v-1.8l-7.6-4.8V4.1c0-.8-.6-1.5-1.4-1.5s-1.4.7-1.4 1.5V9L3 13.8v1.8l7.6-2.4v4.9l-2.1 1.6V21l3.5-1 3.5 1v-1.3l-2.1-1.6v-4.9z"/></svg>
+                <span class="sb-batt"><span class="sb-batt-lvl"></span></span>
+              </span>
+            </div>
+            <div class="island"></div>
+            <div class="home-ind"></div>
+            <div class="dim-layer"></div>
+            <div class="screen-corners"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="macro" aria-label="Close-up">
+      <p class="eyebrow">Крупный план</p>
+      <div class="macro-card">
+        <div class="macro-sw"></div>
+        <p class="cap">Тумблер ×3 — нажмите и&nbsp;держите</p>
+      </div>
+      <div class="macro-card">
+        <div class="macro-sl"></div>
+        <p class="cap">Слайдер ×2 — потяните</p>
+      </div>
+      <div class="macro-card small">
+        <div class="macro-row">
+          <span class="msw"></span><span class="msw"></span><span class="msw"></span>
+        </div>
+        <p class="cap">Тумблеры в&nbsp;реальном размере</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/core.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/switch.js"></script>
+  <script src="js/slider.js"></script>
+  <script src="js/glass.js"></script>
+  <script src="js/toolbar.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
