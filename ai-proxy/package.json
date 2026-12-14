@@ -1,0 +1,17 @@
+{
+  "name": "one-more-ai",
+  "private": true,
+  "type": "module",
+  "description": "AI-помощник One More: прокси к Claude для Telegram Mini App (Cloudflare Worker)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

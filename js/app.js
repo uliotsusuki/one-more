@@ -189,7 +189,7 @@
     els.forEach((e) => LG.refract(e, S.glass));
   }
   function go(v) {
-    if (v === 'chat' || v === 'city') return showOverlay(v);
+    if (v === 'chat' || v === 'city' || v === 'ai') return showOverlay(v);
     if (v === view && !overlay) {
       const sc = v === 'feed' ? feed : $('#v-' + v + ' .scroller');
       if (sc) sc.scrollTo({ top: 0, behavior: RM() ? 'auto' : 'smooth' });
@@ -204,6 +204,7 @@
     if (TABKEY[v] !== key && RENDER[v]) { TABKEY[v] = key; RENDER[v](); }
     if (prev !== v && !RM()) LG.anim(vEl(v), [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
     tabbar.setMini(false);
+    aiFab.classList.remove('mini');
     navPhoto();
     document.body.classList.toggle('saving', v === 'profile' && $('#saveBar').classList.contains('on'));
     tgBack();
@@ -223,6 +224,16 @@
     } else un.classList.add('under');
     navPhoto();
     tgBack();
+  }
+  /* мгновенно убрать экран-оверлей — переход «AI → диалог» и обратно без двух анимаций подряд */
+  function dropOverlay() {
+    if (!overlay) return;
+    const ov = vEl(overlay);
+    ov.classList.remove('on');
+    ov.style.transform = '';
+    overlay = null;
+    document.body.classList.remove('ov');
+    $$('.view.under').forEach((x) => x.classList.remove('under'));
   }
   function hideOverlay(to) {
     const v = overlay;
@@ -254,7 +265,7 @@
       const y = el.scrollTop, ly = el._ly || 0, dy = y - ly;
       const v = el.closest('.view');
       if (v && v.classList.contains('pg') && el.id !== 'cityList') v.classList.toggle('scrolled', y > 36);
-      if (Math.abs(dy) >= 10) { if (!overlay && !el.closest('.sheet')) tabbar.setMini(dy > 0 && y > 40); el._ly = y; }
+      if (Math.abs(dy) >= 10) { if (!overlay && !el.closest('.sheet')) tabbar.setMini(dy > 0 && y > 40); if (el.id === 'chatsBox') aiFab.classList.toggle('mini', dy > 0 && y > 40); el._ly = y; }
     });
   }, { capture: true, passive: true });
 
@@ -483,22 +494,31 @@ ${fActive() ? `<button class="btn pri lgp" type="button" data-a="reset">Сбро
   };
   $('#openFilters').onclick = () => filtersSheet();
 
-  /* ---------- «Это пара!» ---------- */
-  const match = $('#match');
+  /* ---------- Баннер уведомления, как в iOS 27: выходит из «островка» вверху, тап — открыть чат ---------- */
+  const probe = $('#probe'); // top = безопасная зона сверху, height = отступ снизу (--bot), в пикселях
+  let BN = null;
+  function banner(o) {
+    if (BN) BN.close(true);
+    const W = app.clientWidth, top = probe.offsetTop;
+    const inner = LG.el('div', 'nbn', `<span class="nb-av${o.imgs.length > 1 ? ' pair2' : ''}">${o.imgs.map((s, i) => `<img class="a${i + 1}" src="${s}" alt="">`).join('')}<span class="nb-bd">${ic(o.badge, o.badge === 'heart' ? 'fill' : '')}</span></span><span class="nb-tx"><span class="nb-h"><b class="ell">${esc(o.title)}</b><time>сейчас</time></span><span class="nb-b">${esc(o.text)}</span></span>`);
+    const b = new LG.IslandBanner(app, {
+      content: inner, label: o.label, ms: o.ms,
+      from: () => ({ cx: W / 2, y: top > 40 ? 11 : -40, w: 126, h: 37 }),
+      to: () => ({ cx: W / 2, y: top + 6, w: Math.min(W - 16, 460) }),
+      onTap: o.onTap,
+      onClose: () => { if (BN === b) BN = null; },
+    });
+    BN = b;
+    $('#sr').textContent = o.label;
+  }
+  /* «Это пара!» — баннер сверху вместо экрана на весь телефон: лента не прерывается, тап открывает чат */
   function showMatch(p) {
     const mine = ME.photos[0] || art(99, 'm', 220, 0);
     haptic('heavy');
     if (S.nMatch) { unlockAudio(); if (S.nSound) chime(); if (S.nVibe) hapticNote('success'); }
-    match.innerHTML = `<div class="m-in"><div class="pair"><img src="${mine}" alt="Ваше фото"><img src="${thumb(p)}" alt="${esc(p.name)}"><span class="hh">${ic('heart')}</span></div>
-<h2>Это пара!</h2><p>Вы и ${esc(p.name)} понравились друг другу</p>
-<button class="btn pri lgp" type="button" id="mGo">${ic('message-circle')}Написать ${fem(p) ? 'ей' : 'ему'}</button><button class="btn glass photo lgp" type="button" id="mNo">Смотреть дальше</button></div>`;
-    match.classList.add('on');
-    tgBack();
-    $('#mGo').onclick = () => { closeMatch(); openChat(p.id); };
-    $('#mNo').onclick = () => closeMatch();
-    setTimeout(() => { const b = $('#mGo'); b && b.focus({ preventScroll: true }); }, 80);
+    banner({ imgs: [mine, thumb(p)], badge: 'heart', title: 'Это пара!', text: `Вы и ${p.name} понравились друг другу. Нажмите, чтобы написать ${fem(p) ? 'ей' : 'ему'}`,
+      label: `Это пара: вы и ${p.name} понравились друг другу. Открыть чат`, ms: 6000, onTap: () => { closePop(true); closeSheet(); openChat(p.id); } });
   }
-  function closeMatch() { match.classList.remove('on'); tgBack(); }
 
   /* ---------- Шторка снизу: пружина, свайп вниз закрывает ---------- */
   const sheet = $('#sheet'), scrim = $('#scrim');
@@ -893,6 +913,7 @@ ${locked && likesTab === 'in' ? `<button class="pbanner glass lgp" type="button"
     msgIn.value = '';
     syncSend();
     closeSheet();
+    if (overlay && overlay !== 'chat') dropOverlay();
     go('chat');
     layoutHead(false, false);
     renderMsgs(true);
@@ -1077,14 +1098,179 @@ ${locked && likesTab === 'in' ? `<button class="pbanner glass lgp" type="button"
   }
   async function chatActions(anchor) {
     const p = byId(cur);
-    const o = await openPop(anchor, [{ k: 's', icon: 'search', label: 'Поиск по сообщениям' }, { k: 'p', icon: 'user', label: 'Смотреть профиль' }, { k: 'u', icon: 'user-x', label: 'Удалить пару' }, '-',
+    const o = await openPop(anchor, [{ k: 'ai', icon: 'sparkles', label: 'Спросить AI' }, { k: 's', icon: 'search', label: 'Поиск по сообщениям' }, { k: 'p', icon: 'user', label: 'Смотреть профиль' }, { k: 'u', icon: 'user-x', label: 'Удалить пару' }, '-',
       { k: 'r', icon: 'flag', label: 'Пожаловаться', red: 1 }, { k: 'b', icon: 'ban', label: 'Заблокировать', red: 1 }]);
+    if (o === 'ai') { AI.picked = true; openAI(p.id); }
     if (o === 's') setTimeout(openSearch, 160);
     if (o === 'p') profileSheet(p, false);
     if (o === 'u') confirmSheet('Удалить пару?', `Переписка с ${esc(p.name)} исчезнет у вас обоих.`, 'Удалить', () => { delete D.matches[p.id]; delete D.chats[p.id]; D.hidden.push(p.id); save(); badges(); go('chats'); toast('Пара удалена'); });
     if (o === 'r') reportSheet(p, null, true);
     if (o === 'b') { block(p.id); go('chats'); toast(`${p.name} ${fem(p) ? 'заблокирована' : 'заблокирован'}`); }
   }
+
+  /* ---------- AI-помощник по переписке ----------
+     Кнопка слева внизу в «Чатах» → экран-диалог с AI. Сверху — выбор, о ком говорим: AI видит только эту переписку
+     и анкету собеседника. Ответы — js/ai.js (свой сервер из config.js или демо-подсказки на устройстве). */
+  let AI = { ctx: null, picked: false, th: {}, ...store.get('ai', {}) };
+  let aiBusy = false;
+  const aiFab = $('#aiFab'), aiMsgs = $('#aiMsgs'), aiIn = $('#aiIn'), aiSend = $('#aiSend');
+  const aiSave = () => store.set('ai', AI);
+  const aiKey = () => (AI.ctx == null ? 'all' : String(AI.ctx));
+  const aiOk = (id) => id != null && !!D.matches[id] && !!D.chats[id] && !D.blocked.includes(+id) && !!byId(+id);
+  const aiP = () => (aiOk(AI.ctx) ? byId(+AI.ctx) : null);
+  const chatItems = () => Object.entries(D.chats).filter(([id]) => aiOk(+id))
+    .map(([id, c]) => { const last = c.msgs[c.msgs.length - 1]; return { p: byId(+id), c, last, at: last ? last.at : D.matches[id] }; }).sort((a, b) => b.at - a.at);
+  function aiCtx() {
+    const p = aiP();
+    return {
+      person: p && { name: p.name, age: p.age, g: p.g, cityName: cityName(p.city), job: p.job, bio: p.bio, tags: p.tags },
+      me: { name: ME.name, tags: ME.tags, photos: ME.photos.length, bio: (ME.bio || '').length },
+      chat: p ? D.chats[p.id].msgs.map((m) => ({ me: !!m.me, t: m.t, at: m.at })) : [],
+    };
+  }
+  const aihead = new LG.LiquidBar($('#aiHead'), { H: 44 });
+  const AB = {
+    back: hbtn('chevron-left', 'Назад', () => backAction()),
+    who: (() => { const b = LG.el('button', 'who aiwho'); b.type = 'button'; b.onclick = () => aiPicker(); return b; })(),
+    more: hbtn('ellipsis', 'Действия', (e) => aiActions(e.currentTarget)),
+  };
+  function layoutAIHead(anim) {
+    aihead.resize();
+    const W = aihead.W, hasBack = !inTGBack(), L = hasBack ? 60 : 8;
+    aihead.setState([...(hasBack ? [{ key: 'back', l: 8, r: 52, el: AB.back }] : []), { key: 'main', l: L, r: W - 60, el: AB.who }, { key: 'act', l: W - 52, r: W - 8, el: AB.more }], { animate: anim });
+  }
+  function aiWho() {
+    const p = aiP();
+    AB.who.innerHTML = (p ? `<img src="${thumb(p)}" alt="">` : `<span class="aitile">${ic('sparkles')}</span>`) +
+      `<span class="wt"><b class="ell">${p ? esc(p.name) : 'Общие советы'}</b><small class="ell">${p ? 'AI видит этот чат' : 'без доступа к чатам'}</small></span>${ic('chevron-down', 'wch')}`;
+    AB.who.setAttribute('aria-label', `О ком говорим: ${p ? p.name : 'общие советы'}. Выбрать другой чат`);
+  }
+  function aiQuick() {
+    const p = aiP(), has = p && D.chats[p.id].msgs.length;
+    const Q = p ? (has ? ['Что ответить?', 'Разбери переписку', 'Позвать на свидание', 'О чём поговорить?'] : ['Как начать разговор?', 'О чём поговорить?', 'Позвать на свидание'])
+      : ['Как начать разговор?', 'Как улучшить анкету?', 'Безопасность на встрече', 'Человек не отвечает'];
+    $('#aiQuick').innerHTML = Q.map((s) => `<button class="chip glass lgp" type="button" data-q="${esc(s)}">${esc(s)}</button>`).join('');
+  }
+  const fmtAI = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  function aiBubble(m, p) {
+    const nw = m.at && Date.now() - m.at < 1500 ? ' new' : '';
+    if (m.me) return `<div class="m out${nw}">${esc(m.t)}</div>`;
+    const sug = (m.sug || []).map((s) => `<div class="sug"><p>${esc(s)}</p><span class="sug-b"><button class="lgp" type="button" data-copy="${esc(s)}">${ic('copy')}Копировать</button>${p ? `<button class="lgp acc-t" type="button" data-use="${esc(s)}">${ic('send')}В чат</button>` : ''}</span></div>`).join('');
+    return `<div class="m in ai${nw}"><span class="aib">${ic('sparkles')}</span>${fmtAI(m.t)}${sug ? `<div class="sugs">${sug}</div>` : ''}</div>`;
+  }
+  function renderAI(jump) {
+    const p = aiP(), th = AI.th[aiKey()] || [];
+    const n = p ? D.chats[p.id].msgs.length : 0;
+    const intro = p
+      ? `Я вижу вашу переписку с ${p.name}${n ? ` (${n} ${plural(n, 'сообщение', 'сообщения', 'сообщений')})` : ''} и ${fem(p) ? 'её' : 'его'} анкету. Спросите, что ответить, как позвать на встречу или о чём поговорить — подскажу.`
+      : 'Я помогу с перепиской: первое сообщение, темы, встреча, безопасность. Чтобы я видел конкретный чат — выберите человека сверху.';
+    let html = `<div class="day">${AICoach.remote() ? 'AI видит только выбранный чат' : 'Демо: подсказки без нейросети'}</div>` + aiBubble({ me: 0, t: intro }, p) + th.map((m) => aiBubble(m, p)).join('');
+    if (aiBusy) html += '<div class="typing" role="status" aria-label="AI думает"><i></i><i></i><i></i></div>';
+    aiMsgs.innerHTML = html;
+    aiQuick();
+    if (jump) requestAnimationFrame(() => { aiMsgs.scrollTop = aiMsgs.scrollHeight; });
+  }
+  function openAI(id) {
+    if (id !== undefined) AI.ctx = id;
+    if (AI.ctx != null && !aiOk(AI.ctx)) AI.ctx = null;
+    if (!AI.picked && id === undefined) { const it = chatItems().find((x) => x.c.msgs.length); AI.ctx = it ? it.p.id : null; }
+    aiSave();
+    closePop(true);
+    closeSheet();
+    if (overlay && overlay !== 'ai') dropOverlay();
+    aiWho();
+    aiIn.value = '';
+    aiSync();
+    go('ai');
+    layoutAIHead(false);
+    renderAI(true);
+  }
+  function aiPicker() {
+    const items = chatItems(), cur = AI.ctx;
+    const row = (k, img, name, sub, on) => `<button class="row" type="button" data-ctx="${k}" aria-pressed="${on}">${img}<span class="grow"><span class="ell">${name}</span><small class="ell">${sub}</small></span>${on ? ic('check', 'ok') : ''}</button>`;
+    openSheet('О ком поговорим?', `<p class="lead muted">AI увидит переписку только с тем, кого вы выберете, и анкету этого человека.</p><div class="group">${items.map(({ p, c, last }) => row(p.id, `<img class="av sm" src="${thumb(p)}" alt="">`, esc(p.name),
+      c.msgs.length ? `${c.msgs.length} ${plural(c.msgs.length, 'сообщение', 'сообщения', 'сообщений')} · ${last.me ? 'Вы: ' : ''}${esc(last.t)}` : 'Новая пара · ещё не переписывались', cur != null && +cur === p.id)).join('')}${row('all', `<span class="aitile sm">${ic('sparkles')}</span>`, 'Без чата — общие советы', 'Первое сообщение, анкета, безопасность', cur == null)}</div>${items.length ? '' : '<p class="note">Когда появятся пары, здесь можно будет выбрать переписку.</p>'}`, '', { cls: items.length > 4 ? 'tall' : '' });
+    $('.sh-b', sheet).onclick = (e) => {
+      const b = e.target.closest('[data-ctx]');
+      if (!b) return;
+      AI.ctx = b.dataset.ctx === 'all' ? null : +b.dataset.ctx;
+      AI.picked = true;
+      aiSave();
+      hapticSel();
+      closeSheet();
+      if (overlay === 'ai') { aiWho(); layoutAIHead(true); renderAI(true); } else openAI();
+    };
+  }
+  async function aiActions(anchor) {
+    const o = await openPop(anchor, [{ k: 'pick', icon: 'users', label: 'Выбрать чат' }, { k: 'info', icon: 'info', label: 'Что видит AI' }, '-', { k: 'clear', icon: 'trash-2', label: 'Очистить разговор', red: 1 }]);
+    if (o === 'pick') setTimeout(aiPicker, 160);
+    if (o === 'info') aiInfo();
+    if (o === 'clear') confirmSheet('Очистить разговор?', 'Советы AI по этому чату удалятся. Сама переписка останется.', 'Очистить', () => { delete AI.th[aiKey()]; aiSave(); renderAI(true); });
+  }
+  function aiInfo() {
+    openSheet('Что видит AI', `<div class="group"><div class="row">${ic('eye')}<span class="grow">Переписку с выбранным человеком<small>Только этот чат — другие AI не видит</small></span></div><div class="row">${ic('user')}<span class="grow">Анкету собеседника<small>Имя, возраст, город, работа, описание, интересы</small></span></div><div class="row">${ic('ban')}<span class="grow">Не видит<small>Другие чаты, контакты, номер телефона, фото</small></span></div></div>
+<p class="note">${AICoach.remote() ? 'Переписка отправляется на AI-сервер только в момент вопроса.' : 'Сейчас демо-режим: подсказки строятся по шаблонам прямо на устройстве, ничего никуда не отправляется.'}</p>`, '<button class="btn sec w lgp" type="button" data-c>Понятно</button>');
+  }
+  async function aiAsk(q) {
+    q = String(q || '').trim();
+    if (!q || aiBusy) return;
+    const key = aiKey(), th = (AI.th[key] = AI.th[key] || []);
+    th.push({ me: 1, t: q.slice(0, 1000), at: Date.now() });
+    aiIn.value = '';
+    aiSync();
+    aiBusy = true;
+    haptic();
+    renderAI(true);
+    let r;
+    try { r = await AICoach.advise(aiCtx(), q, th.slice(-13, -1)); } catch (e) { r = { text: 'Не получилось ответить. Попробуйте ещё раз.', sug: [] }; }
+    aiBusy = false;
+    th.push({ me: 0, t: r.text, sug: r.sug, at: Date.now() });
+    if (th.length > 60) th.splice(0, th.length - 60);
+    aiSave();
+    if (overlay === 'ai') renderAI(true);
+  }
+  function aiSync() {
+    aiSend.classList.toggle('go', !!aiIn.value.trim());
+    aiIn.setAttribute('enterkeyhint', FINE ? 'send' : 'enter');
+    aiIn.style.height = 'auto';
+    const sh = aiIn.scrollHeight;
+    if (sh && aiIn.value) aiIn.style.height = Math.min(120, sh) + 'px';
+  }
+  async function copyText(t) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {
+      const ta = document.createElement('textarea');
+      ta.value = t;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+    }
+    toast(ok ? 'Скопировано' : 'Не получилось скопировать');
+  }
+  /* «В чат»: вариант AI попадает в поле ввода диалога — не отправляется сам */
+  function useInChat(t) {
+    const p = aiP();
+    if (!p) return;
+    openChat(p.id);
+    msgIn.value = t;
+    syncSend();
+    guardClose();
+    toast('Вариант — в поле ввода');
+  }
+  aiIn.addEventListener('input', aiSync);
+  aiIn.addEventListener('keydown', (e) => { if (FINE && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiAsk(aiIn.value); } });
+  $('#aiForm').onsubmit = (e) => { e.preventDefault(); aiAsk(aiIn.value); };
+  aiSend.addEventListener('pointerdown', (e) => { if (aiIn.value.trim()) e.preventDefault(); });
+  aiMsgs.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-copy]'), u = e.target.closest('[data-use]');
+    if (c) { haptic(); copyText(c.dataset.copy); }
+    if (u) { haptic(); useInChat(u.dataset.use); }
+  });
+  $('#aiQuick').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) aiAsk(b.dataset.q); });
+  aiFab.onclick = () => { openAI(); if (!AI.picked) setTimeout(() => { if (overlay === 'ai' && !SH.open) aiPicker(); }, RM() ? 60 : 420); };
 
   /* ---------- свайп от левого края — назад, как в iOS ---------- */
   let es = null;
@@ -1140,14 +1326,9 @@ ${locked && likesTab === 'in' ? `<button class="pbanner glass lgp" type="button"
       [880, 1320].forEach((f, i) => { const o = ac.createOscillator(), gg = ac.createGain(); o.type = 'sine'; o.frequency.value = f; gg.gain.setValueAtTime(0, t + i * 0.09); gg.gain.linearRampToValueAtTime(0.12, t + i * 0.09 + 0.01); gg.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.25); o.connect(gg); gg.connect(ac.destination); o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.3); });
     } catch (e) {}
   }
-  let nT;
   function notify(p, text) {
-    const n = $('#notif');
-    n.innerHTML = `<img src="${thumb(p)}" alt=""><span class="grow"><b>${esc(p.name)}</b><span class="ell">${S.nPreview ? esc(text) : 'Новое сообщение'}</span></span>`;
-    n.onclick = () => { n.classList.remove('on'); closeSheet(); openChat(p.id); };
-    n.classList.add('on');
-    clearTimeout(nT);
-    nT = setTimeout(() => n.classList.remove('on'), 3500);
+    banner({ imgs: [thumb(p)], badge: 'message-circle', title: p.name, text: S.nPreview ? text : 'Новое сообщение',
+      label: `Сообщение от ${p.name}${S.nPreview ? ': ' + text : ''}. Открыть чат`, ms: 4200, onTap: () => { closePop(true); closeSheet(); openChat(p.id); } });
     if (S.nSound) chime();
     if (S.nVibe) hapticNote('success');
   }
@@ -1411,7 +1592,7 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
 </div>
 <h3>О приложении</h3>
 <div class="group">
-  <div class="row"><span class="grow">Версия</span><span class="val">${APP_VERSION} · демо</span></div>
+  <button class="row" type="button" id="ver"><span class="grow">Версия</span><span class="val">${APP_VERSION} · демо</span></button>
   ${navr('sup', 'Поддержка', SUPPORT_URL ? 'написать' : 'не настроена')}
 </div>
 <p class="note">Настройки сохраняются ${TG && tgv('6.9') ? 'в облаке Telegram и на устройстве' : 'на этом устройстве'}. Список городов — открытая база hflabs/city (население — оценка конца 2010-х).</p>`;
@@ -1449,13 +1630,34 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
     $('#cityRow').onclick = () => openCity('settings');
     $('#clr').onclick = () => confirmSheet('Очистить данные?', 'Лайки, пары, переписка, фильтры, профиль и кэш изображений будут удалены с этого устройства. Настройки останутся.', 'Очистить', clearData);
     $('#rst').onclick = () => confirmSheet('Сбросить настройки?', 'Тема, стекло, шрифт, уведомления и город вернутся к значениям по умолчанию.', 'Сбросить', resetSettings);
+    let vt = 0, vT = 0;
+    $('#ver').onclick = () => { const n = performance.now(); vt = n - vT < 600 ? vt + 1 : 1; vT = n; if (vt >= 5) { vt = 0; diagSheet(); } };
     $('#sup').onclick = () => {
       if (!SUPPORT_URL) { toast('Ссылка поддержки ещё не настроена'); return; }
       try { if (TG && /^https:\/\/t\.me\//.test(SUPPORT_URL)) TG.openTelegramLink(SUPPORT_URL); else if (TG) TG.openLink(SUPPORT_URL); else window.open(SUPPORT_URL, '_blank', 'noopener'); } catch (e) { toast('Не удалось открыть ссылку'); }
     };
   }
+  /* Диагностика экрана: 5 нажатий на «Версия». Помогает понять, что сообщает телефон, если вёрстка снова съедет. */
+  function diagSheet() {
+    const W = TG || {}, s = W.safeAreaInset || {}, c = W.contentSafeAreaInset || {}, f = (o) => `${o.top || 0}/${o.bottom || 0}/${o.left || 0}/${o.right || 0}`;
+    const L = [
+      ['Окно', `${innerWidth}×${innerHeight}, dpr ${devicePixelRatio}`],
+      ['visualViewport', vv ? `${Math.round(vv.width)}×${Math.round(vv.height)}` : '—'],
+      ['Приложение', `${app.clientWidth}×${app.clientHeight}`],
+      ['Отступы сверху/снизу', `${probe.offsetTop} / ${probe.offsetHeight} px`],
+      ['Telegram', TG ? `${W.platform} ${W.version}, ${W.isFullscreen ? 'полный экран' : W.isExpanded ? 'развёрнут' : 'не развёрнут'}` : 'нет'],
+      ['viewport TG', TG ? `${W.viewportHeight} / stable ${W.viewportStableHeight}` : '—'],
+      ['safeArea TG', TG ? f(s) : '—'], ['contentSafeArea TG', TG ? f(c) : '—'],
+      ['Режим стекла', `${root.dataset.perf}${root.hasAttribute('data-nobd') ? ', без blur' : ''}`],
+    ];
+    const txt = L.map(([k, v]) => k + ': ' + v).join('\n') + '\n' + navigator.userAgent;
+    openSheet('Диагностика', `<div class="group">${L.map(([k, v]) => `<div class="row"><span class="grow">${k}</span><span class="val">${esc(v)}</span></div>`).join('')}</div><p class="note">${esc(navigator.userAgent)}</p>`,
+      '<button class="btn sec lgp" type="button" data-c>Закрыть</button><button class="btn pri lgp" type="button" id="dgCopy">Скопировать</button>');
+    $('#dgCopy').onclick = () => copyText(txt);
+  }
   function clearData() {
-    ['data', 'filters', 'me'].forEach((k) => store.del(k));
+    ['data', 'filters', 'me', 'ai'].forEach((k) => store.del(k));
+    AI = { ctx: null, picked: false, th: {} };
     RAS.forEach((u) => { if (String(u).startsWith('blob:')) URL.revokeObjectURL(u); });
     RAS.clear();
     P.forEach((p) => (p._ph = null));
@@ -1484,14 +1686,14 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
   const RENDER = { likes: renderLikes, chats: renderChats, profile: renderProfile, settings: renderSettings };
 
   /* ---------- Telegram: кнопка «Назад», безопасные зоны, подтверждение закрытия ---------- */
-  const isOpen = () => !!popP || SH.open || match.classList.contains('on') || !!overlay;
+  const isOpen = () => !!popP || SH.open || !!overlay;
   function tgBack() { if (!TG || !tgv('6.1') || !TG.BackButton) return; try { isOpen() ? TG.BackButton.show() : TG.BackButton.hide(); } catch (e) {} }
   function backAction() {
     if (closePop()) return true;
     if (SH.open) { closeSheet(); return true; }
-    if (match.classList.contains('on')) { closeMatch(); return true; }
     if (overlay === 'chat' && vEl('chat').classList.contains('searching')) { closeSearch(); return true; }
     if (overlay === 'chat') { msgIn.blur(); go(view); if (view === 'chats') renderChats(); return true; }
+    if (overlay === 'ai') { aiIn.blur(); go(view); return true; }
     if (overlay === 'city') { cityIn.blur(); go(cityFrom); return true; }
     return false;
   }
@@ -1515,9 +1717,9 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
       safeArea();
       TG.BackButton && TG.BackButton.onClick(backAction);
       TG.onEvent('themeChanged', () => { if (S.theme === 'system') applySettings(true); });
-      ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged'].forEach((ev) => TG.onEvent(ev, () => { safeArea(); requestAnimationFrame(() => layoutHead(vEl('chat').classList.contains('searching'), false)); }));
+      ['safeAreaChanged', 'contentSafeAreaChanged', 'fullscreenChanged'].forEach((ev) => TG.onEvent(ev, () => { safeArea(); fitApp(); requestAnimationFrame(() => { layoutHead(vEl('chat').classList.contains('searching'), false); if (overlay === 'ai') layoutAIHead(false); }); }));
       TG.onEvent('fullscreenFailed', () => { try { TG.expand(); } catch (e) {} });
-      TG.onEvent('viewportChanged', (e) => { if (!e || e.isStateStable !== false) kbFit(); });
+      TG.onEvent('viewportChanged', (e) => { if (!e || e.isStateStable !== false) fitApp(); });
       TG.onEvent('activated', () => badges());
       if (tgv('7.0') && TG.SettingsButton) { TG.SettingsButton.show(); TG.SettingsButton.onClick(() => { closeSheet(); if (overlay) hideOverlay('settings'); go('settings'); }); }
       const u = TG.initDataUnsafe && TG.initDataUnsafe.user;
@@ -1537,20 +1739,32 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
     } catch (e) { console.warn('TG init', e); }
   })();
 
-  /* ---------- Клавиатура: приложение ужимается до видимой области, поле ввода и «Сохранить» над клавиатурой ---------- */
+  /* ---------- Высота приложения = видимая область ----------
+     По умолчанию #app занимает весь WebView (top/bottom 0 в CSS) — на Android это и есть экран над клавиатурой.
+     iOS: клавиатура не меняет layout viewport — берём visualViewport. Telegram не развёрнут — его viewportStableHeight.
+     Переменной --tg-viewport-stable-height не пользуемся: на Android в полноэкранном режиме она больше экрана. */
   const vv = window.visualViewport;
-  function kbFit() {
-    if (!vv) return;
-    const open = document.body.classList.contains('kb') && innerWidth < 760;
-    if (open && vv.height < innerHeight - 80) {
-      app.style.height = vv.height + 'px';
-      window.scrollTo(0, 0);
+  function fitApp() {
+    const ih = innerHeight;
+    let h = ih;
+    const kb = document.body.classList.contains('kb');
+    if (vv && kb && vv.height < h - 60) h = vv.height;
+    const st = TG && TG.isExpanded === false ? +TG.viewportStableHeight : 0;
+    if (st > 200 && st < h - 1) h = st;
+    h = Math.round(h);
+    app.style.height = h < ih - 1 ? h + 'px' : '';
+    if (kb) {
+      if (scrollY) window.scrollTo(0, 0);
       if (overlay === 'chat' && !SR.q) msgs.scrollTop = msgs.scrollHeight;
-    } else app.style.height = '';
+      if (overlay === 'ai') aiMsgs.scrollTop = aiMsgs.scrollHeight;
+    }
   }
-  if (vv) vv.addEventListener('resize', kbFit);
+  const kbFit = fitApp;
+  if (vv) vv.addEventListener('resize', fitApp);
+  fitApp();
 
-  addEventListener('resize', debounce(() => { if (overlay === 'chat') layoutHead(vEl('chat').classList.contains('searching'), false); lenses(); }, 120));
+  addEventListener('resize', () => fitApp());
+  addEventListener('resize', debounce(() => { if (overlay === 'chat') layoutHead(vEl('chat').classList.contains('searching'), false); if (overlay === 'ai') layoutAIHead(false); lenses(); }, 120));
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { if (backAction()) e.preventDefault(); return; }
     if (view === 'feed' && !overlay && !document.body.classList.contains('kb') && !SH.open && !isText(e.target)) {
@@ -1583,5 +1797,5 @@ ${i ? `<button class="row opt" type="button" data-o="main">${ic('star')}<span cl
   setTimeout(() => { [...D.likedMe.map((x) => x[0]), ...Object.keys(D.matches).map(Number)].forEach((id) => { const p = byId(id); p && thumb(p); }); }, 900);
   setTimeout(() => { $('#splash').classList.add('off'); }, MOBILE_TG ? 420 : 220);
   window.__omReady = true; // страховка запуска в index.html больше не нужна
-  window.__om = { tabbar, go, openChat, openCity, premiumSheet, filtersSheet, get state() { return { view, overlay, D, F, S, ME }; } };
+  window.__om = { tabbar, go, openChat, openCity, premiumSheet, filtersSheet, showMatch, notify, openAI, byId, get state() { return { view, overlay, D, F, S, ME, AI }; } };
 })();

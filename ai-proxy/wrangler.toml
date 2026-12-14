@@ -1,0 +1,10 @@
+# Cloudflare Worker для «AI-помощника» в One More.
+# Секреты (не в этом файле!):  npx wrangler secret put ANTHROPIC_API_KEY  и  npx wrangler secret put BOT_TOKEN
+name = "one-more-ai"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Откуда разрешены запросы (адрес мини-приложения). Несколько — через запятую.
+ALLOWED_ORIGIN = "https://uliotsusuki.github.io"

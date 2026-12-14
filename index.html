@@ -12,7 +12,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="format-detection" content="telephone=no">
 <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
-<script src="js/config.js?v=3.0.1"></script>
+<script src="js/config.js?v=3.1.0"></script>
 <script>
 /* До первого рендера: тема, стекло, производительность, платформа и запуск Telegram — без «мигания». */
 (function () {
@@ -55,7 +55,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="css/app.css?v=3.0.1">
+<link rel="stylesheet" href="css/app.css?v=3.1.0">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -118,6 +118,9 @@
 <symbol id="i-panel-bottom" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/></symbol>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
 <symbol id="i-heart-plus" viewBox="0 0 24 24"><path d="m14.479 19.374-.971.939a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5a5.2 5.2 0 0 1-.219 1.49"/><path d="M15 15h6"/><path d="M18 12v6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
 <symbol id="i-reply" viewBox="0 0 24 24"><path d="M20 18v-2a4 4 0 0 0-4-4H4"/><path d="m9 17-5-5 5-5"/></symbol>
 </svg>
 
@@ -133,7 +136,9 @@
   </section>
 
   <section class="view pg" id="v-likes" aria-label="Симпатии"><header class="hbar" aria-hidden="true"><span>Симпатии</span></header><div class="scroller" id="likesBox"></div></section>
-  <section class="view pg" id="v-chats" aria-label="Чаты"><header class="hbar" aria-hidden="true"><span>Чаты</span></header><div class="scroller" id="chatsBox"></div></section>
+  <section class="view pg" id="v-chats" aria-label="Чаты"><header class="hbar" aria-hidden="true"><span>Чаты</span></header><div class="scroller" id="chatsBox"></div>
+    <button class="aifab glass lgp" type="button" id="aiFab" data-grow="1.08" aria-label="AI-помощник по переписке" title="AI-помощник"><svg class="i"><use href="#i-sparkles"/></svg><span>AI-помощник</span></button>
+  </section>
   <section class="view pg" id="v-profile" aria-label="Профиль"><header class="hbar" aria-hidden="true"><span>Профиль</span></header><div class="scroller" id="profileBox"></div>
     <div class="savebar glass strong" id="saveBar"><button class="btn sec lgp" type="button" id="pCancel">Отменить</button><button class="btn pri lgp" type="button" id="pSave">Сохранить</button></div>
   </section>
@@ -155,6 +160,19 @@
     </div>
   </section>
 
+  <section class="view ov" id="v-ai" aria-label="AI-помощник">
+    <div class="etop" aria-hidden="true"></div>
+    <div class="msgs scroller" id="aiMsgs" aria-live="polite"></div>
+    <div class="chead" id="aiHead"></div>
+    <div class="comp" id="aiComp">
+      <div class="aiq" id="aiQuick" aria-label="Подсказки"></div>
+      <form class="cbar" id="aiForm" autocomplete="off">
+        <label class="inp glass"><textarea id="aiIn" rows="1" placeholder="Спросите о переписке" aria-label="Вопрос AI-помощнику" enterkeyhint="send" inputmode="text" autocomplete="off"></textarea></label>
+        <button class="sendb glass lgp" id="aiSend" type="submit" aria-label="Спросить" title="Спросить"><span class="accfill" aria-hidden="true"></span><svg class="i snd"><use href="#i-arrow-up"/></svg></button>
+      </form>
+    </div>
+  </section>
+
   <section class="view ov pg" id="v-city" aria-label="Ваш город">
     <header class="cityhd">
       <div class="row1"><button class="cbtn glass lgp" type="button" id="cityBack" aria-label="Назад" title="Назад"><svg class="i"><use href="#i-chevron-left"/></svg></button><b>Ваш город</b><span class="cbtn-sp"></span></div>
@@ -167,8 +185,8 @@
 
   <div class="scrim" id="scrim"></div>
   <div class="sheet glass strong" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle"></div>
-  <div id="match" role="dialog" aria-modal="true" aria-label="Это пара"></div>
-  <button id="notif" class="glass strong" type="button"></button>
+  <div id="sr" class="sr" role="status" aria-live="polite"></div>
+  <i id="probe" aria-hidden="true"></i>
   <div id="toast" class="glass strong" role="status" aria-live="polite"></div>
 </div>
 
@@ -203,9 +221,10 @@
 })();
 </script>
 <!-- ?v= меняется вместе с APP_VERSION: браузер и Telegram не смешают файлы разных версий из кеша -->
-<script src="cities.js?v=3.0.1" defer></script>
-<script src="js/lg.js?v=3.0.1" defer></script>
-<script src="js/data.js?v=3.0.1" defer></script>
-<script src="js/app.js?v=3.0.1" defer></script>
+<script src="cities.js?v=3.1.0" defer></script>
+<script src="js/lg.js?v=3.1.0" defer></script>
+<script src="js/data.js?v=3.1.0" defer></script>
+<script src="js/ai.js?v=3.1.0" defer></script>
+<script src="js/app.js?v=3.1.0" defer></script>
 </body>
 </html>
